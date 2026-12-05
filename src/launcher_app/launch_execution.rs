@@ -109,7 +109,7 @@ impl Launcher {
             // One-time preparation for this engine, driver and preset; the game starts after it.
             self.log("The shader cache is not prepared for this engine, driver and preset: preparing it once before the game starts.", LogKind::Info);
             self.play_after_build = true;
-            self.play_archive_policy = Some(policy);
+            self.play_archive_policy = Some(PendingPlay::Authorized(policy));
             return self.start_build(game);
         }
         if kind == RunKind::Play {

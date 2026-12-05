@@ -355,7 +355,7 @@ pub struct Launcher {
     pub status: String,
     pub confirm_precompile: bool,
     pub(crate) play_check: PlayCheck,
-    pub(super) play_archive_policy: Option<ArchivePolicy>,
+    pub(super) play_archive_policy: Option<PendingPlay>,
     pub(crate) launch_failed: bool,
     pub copied_at: Option<Instant>,
     pub tx: Sender<Message>,

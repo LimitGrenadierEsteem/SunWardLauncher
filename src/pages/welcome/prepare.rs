@@ -42,8 +42,7 @@ impl Launcher {
                         self.dispatch(crate::providers::commands::Command::FinishWizard);
                         self.dispatch(crate::providers::commands::Command::Navigate(Page::Play));
                         if building {
-                            self.play_after_build = true;
-                            self.dispatch(crate::providers::commands::Command::SkipPreparation);
+                            self.request_wizard_play_after_preparation();
                         } else {
                             self.dispatch(crate::providers::commands::Command::Play { skip_preparation: true });
                         }

@@ -28,6 +28,9 @@ pub(super) enum ArchivePolicy {
     Skipped,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PendingPlay { Authorized(ArchivePolicy), ConfirmWizard }
+
 impl ArchivePolicy {
     pub(super) fn check_archives(self) -> bool {
         self == Self::Required

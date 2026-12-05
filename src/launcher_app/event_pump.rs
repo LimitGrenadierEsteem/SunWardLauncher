@@ -5,12 +5,23 @@ use super::*;
 enum AppCommand {
     SaveConfig,
     WritePrepStamp { deferred: bool },
-    ResumePlay { skip: bool, policy: Option<ArchivePolicy> },
+    ResumePlay { skip: bool, policy: ArchivePolicy },
+    ConfirmWizardPlay,
     RestartIntoUpdate,
     ProbeTranslator,
     UseFolder { path: PathBuf, verify: FolderVerification },
     RefreshLocal,
     RefreshSaves { slot: Option<String> },
+}
+
+impl AppCommand {
+    fn after_preparation(pending: Option<PendingPlay>) -> Result<Self, &'static str> {
+        match pending {
+            Some(PendingPlay::Authorized(policy)) => Ok(Self::ResumePlay { skip: true, policy }),
+            Some(PendingPlay::ConfirmWizard) => Ok(Self::ConfirmWizardPlay),
+            None => Err("Launch continuation lost its file-check authorization. Press Play to start a new request."),
+        }
+    }
 }
 
 enum FolderVerification {
@@ -31,12 +42,9 @@ impl Launcher {
                 }
             }
             AppCommand::ResumePlay { skip, policy } => {
-                if let Some(policy) = policy {
-                    self.authorized_play(skip, policy);
-                } else {
-                    self.start_selected_game(skip);
-                }
+                self.authorized_play(skip, policy);
             }
+            AppCommand::ConfirmWizardPlay => self.start_selected_game(true),
             AppCommand::RestartIntoUpdate => self.restart_into_update(ctx),
             AppCommand::ProbeTranslator => {
                 let (tx, exe) = (self.tx.clone(), runtime::scarlett_exe());
@@ -211,6 +219,7 @@ impl Launcher {
             }
             Message::Build(p) => self.build = Some(p),
             Message::BuildEnded(r) => {
+                if self.running != Some(RunKind::Precompile) { return commands; }
                 self.running = None;
                 if let Some(path) = self.fps_control_file.take() {
                     let _ = std::fs::remove_file(path);
@@ -261,8 +270,15 @@ impl Launcher {
                     if !ok {
                         self.log("Preparation skipped this time; shaders compile in game. The next Play prepares again.", LogKind::Info);
                     }
-                    let skip = std::mem::take(&mut self.prep_skip) || !ok || deferred;
-                    commands.push(AppCommand::ResumePlay { skip, policy });
+                    self.prep_skip = false;
+                    match AppCommand::after_preparation(policy) {
+                        Ok(command) => commands.push(command),
+                        Err(error) => {
+                            self.launch_failed = true;
+                            self.status = error.into();
+                            self.log(self.status.clone(), LogKind::Error);
+                        }
+                    }
                 } else {
                     self.prep_skip = false;
                     if then_play && !ok { self.launch_failed = true; }
@@ -373,7 +389,7 @@ impl Launcher {
                 self.log(format!("Verify game files: {} problem(s){}", r.problems(), if r.pack_problem { "; pack\\ is incomplete or split" } else { "" }), if r.problems() > 0 { LogKind::Warning } else { LogKind::Info });
                 self.verify = Some(r);
                 if let Some(skip) = resume {
-                    commands.push(AppCommand::ResumePlay { skip, policy: Some(ArchivePolicy::Verified) });
+                    commands.push(AppCommand::ResumePlay { skip, policy: ArchivePolicy::Verified });
                 }
             }
             Message::Saves(r) => {
@@ -399,5 +415,25 @@ impl Launcher {
             }
         }
         commands
+    }
+}
+
+#[cfg(test)]
+mod launch_continuation_tests {
+    use super::*;
+    #[test]
+    fn authorized_preparation_resumes_once_with_original_policy() {
+        for policy in [ArchivePolicy::Required, ArchivePolicy::Verified, ArchivePolicy::Skipped] {
+            let mut pending = Some(PendingPlay::Authorized(policy));
+            assert!(matches!(AppCommand::after_preparation(pending.take()),
+                Ok(AppCommand::ResumePlay { skip: true, policy: actual }) if actual == policy));
+            assert!(AppCommand::after_preparation(pending.take()).is_err());
+        }
+    }
+    #[test]
+    fn wizard_confirmation_requires_explicit_pending_request() {
+        let mut pending = Some(PendingPlay::ConfirmWizard);
+        assert!(matches!(AppCommand::after_preparation(pending.take()), Ok(AppCommand::ConfirmWizardPlay)));
+        assert!(AppCommand::after_preparation(pending.take()).is_err());
     }
 }

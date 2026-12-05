@@ -15,7 +15,7 @@ mod game_files;
 #[path = "launcher_app/play_check.rs"]
 mod play_check;
 pub(crate) use play_check::PlayCheck;
-use play_check::ArchivePolicy;
+use play_check::{ArchivePolicy, PendingPlay};
 #[path = "launcher_app/save_actions.rs"]
 mod save_actions;
 #[path = "launcher_app/diagnostics.rs"]
@@ -158,7 +158,18 @@ impl Launcher {
     pub fn skip_prep(&mut self) {
         if self.play_after_build {
             self.prep_skip = true;
-            self.stop_run();
+            if let Some(stop) = &self.stop {
+                stop.store(true, Ordering::Relaxed);
+                self.status = "Stopping preparation...".into();
+            }
+        }
+    }
+
+    pub(crate) fn request_wizard_play_after_preparation(&mut self) {
+        if self.running == Some(RunKind::Precompile) && !self.play_after_build {
+            self.play_after_build = true;
+            self.play_archive_policy = Some(PendingPlay::ConfirmWizard);
+            self.skip_prep();
         }
     }
 
@@ -306,10 +317,9 @@ impl Launcher {
     pub fn stop_run(&mut self) {
         // Stop is cancellation, including when a successful shader result
         // was already queued. Only the explicit Skip prep action may resume.
-        if !self.prep_skip {
-            self.play_after_build = false;
-            self.play_archive_policy = None;
-        }
+        self.prep_skip = false;
+        self.play_after_build = false;
+        self.play_archive_policy = None;
         if let Some(s) = &self.stop {
             s.store(true, Ordering::Relaxed);
             self.status = "Stopping…".into();
