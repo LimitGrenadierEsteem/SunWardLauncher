@@ -195,9 +195,10 @@ pub fn icon(p: &egui::Painter, icon: Icon, c: Pos2, size: f32, color: Color32) {
 
 /// A low-cost, horizontal sunrise accent; one mesh, no animated timer.
 pub fn sunset_rule(p: &egui::Painter, rect: Rect, opacity: f32) {
+    let tokens=crate::providers::theme_provider::palette(p.ctx());
     if !rect.is_positive() || opacity <= 0. { return; }
     let mut mesh = egui::Mesh::default();
-    for (x, color) in [(0., ACCENT), (0.50, ACCENT_END), (1., WARNING)] {
+    for (x, color) in [(0., tokens.color(ACCENT)), (0.50, tokens.color(ACCENT_END)), (1., WARNING)] {
         let x = rect.left() + rect.width() * x;
         let c = fade(color, opacity);
         mesh.colored_vertex(pos2(x, rect.top()), c);
@@ -211,7 +212,8 @@ pub fn sunset_rule(p: &egui::Painter, rect: Rect, opacity: f32) {
 }
 
 pub fn progress(p: &egui::Painter, rect: Rect, fraction: Option<f32>, time: f32) {
-    p.rect_filled(rect, rect.height() / 2., BG_200);
+    let tokens=crate::providers::theme_provider::palette(p.ctx());
+    p.rect_filled(rect, rect.height() / 2., tokens.color(BG_200));
     let fill = match fraction {
         Some(f) => {
             let f = f.clamp(0., 1.);
@@ -228,7 +230,7 @@ pub fn progress(p: &egui::Painter, rect: Rect, fraction: Option<f32>, time: f32)
             Rect::from_min_max(pos2(x.max(rect.min.x), rect.min.y), pos2((x + w).min(rect.max.x), rect.max.y))
         }
     };
-    vertical_fill(p, fill, rect.height() / 2., |v| mix(ACCENT_FILL, ACCENT_END, v));
+    vertical_fill(p, fill, rect.height() / 2., |v| mix(tokens.color(ACCENT_FILL), tokens.color(ACCENT_END), v));
 }
 pub fn dot(p: &egui::Painter, c: Pos2, color: Color32) {
     p.circle_filled(c, 3.5, color);
@@ -266,49 +268,36 @@ pub fn modal(
     closable: bool,
     content: impl FnOnce(&mut Ui, Rect, Rect),
 ) -> bool {
-    let screen = ctx.screen_rect();
-    let mut closed = false;
-    egui::Area::new(egui::Id::new(id))
-        .order(egui::Order::Foreground)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            ui.set_min_size(screen.size());
-            let t = ease(crate::motion::boolean(ui.ctx(), egui::Id::new(id).with("in"), true, 0.22));
-            let p = ui.painter().clone();
-            let scrim = ui.interact(screen, egui::Id::new(id).with("scrim"), Sense::click());
-            p.rect_filled(screen, RADIUS_WINDOW, Color32::from_black_alpha((150. * t) as u8));
-            let win = Rect::from_center_size(screen.center(), size * (0.96 + 0.04 * t));
-            ui.set_opacity(t);
-            let p = ui.painter().clone();
-            p.add(egui::epaint::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(110) }.as_shape(win, RADIUS_LG));
-            vertical_fill(&p, win, RADIUS_LG as f32, |v| mix(BG_200, BG_100, v));
-            let foot = Rect::from_min_max(pos2(win.min.x, win.max.y - 64.), win.max);
-            p.rect_filled(foot, egui::CornerRadius { nw: 0, ne: 0, sw: RADIUS_LG, se: RADIUS_LG }, BG_000);
-            p.line_segment([foot.left_top(), foot.right_top()], Stroke::new(1.0_f32, LINE));
-            p.rect_stroke(win, RADIUS_LG, Stroke::new(1.0_f32, LINE), egui::StrokeKind::Inside);
-            p.text(win.min + vec2(24., 24.), Align2::LEFT_TOP, crate::i18n::catalog::tr(title), font(20., "bold"), TEXT);
-            let mut top = win.min.y + 56.;
-            if !description.is_empty() {
-                p.text(pos2(win.min.x + 24., top), Align2::LEFT_TOP, crate::i18n::catalog::tr(description), font(13., "regular"), TEXT_MUTED);
-                top += 24.;
-            }
-            p.line_segment([pos2(win.min.x + 24., top + 8.), pos2(win.max.x - 24., top + 8.)], Stroke::new(1.0_f32, LINE));
-            ui.interact(win, egui::Id::new(id).with("win"), Sense::click());
-            if closable {
-                let x = Rect::from_center_size(pos2(win.max.x - 30., win.min.y + 32.), vec2(28., 28.));
-                if icon_button(ui, x, (id, "x"), Icon::Close, false, "") {
-                    closed = true;
-                }
-                let outside = scrim.clicked() && !ui.input(|i| i.pointer.interact_pos().is_some_and(|q| win.contains(q)));
-                closed |= outside || ui.input(|i| i.key_pressed(egui::Key::Escape));
-            }
-            content(
-                ui,
-                Rect::from_min_max(pos2(win.min.x + 24., top + 20.), pos2(win.max.x - 24., foot.min.y - 16.)),
-                Rect::from_min_max(pos2(win.min.x + 24., foot.min.y + 14.), pos2(win.max.x - 24., foot.max.y - 14.)),
-            );
-        });
-    closed
+    let tokens=crate::providers::theme_provider::palette(ctx);
+    let modal_id=egui::Id::new(id);
+    let chrome=adaptive::ModalChrome::new(ctx,modal_id);
+    let screen=ctx.screen_rect();
+    let mut closed=false;
+    let response=egui::Modal::new(modal_id).frame(chrome.frame(ctx)).backdrop_color(chrome.scrim()).show(ctx,|ui|{
+        chrome.apply(ui);
+        let width=(size.x-36.).min(screen.width()-76.).max(220.);
+        let height=(size.y-36.).min(screen.height()-76.).max(180.);
+        let (win,_)=ui.allocate_exact_size(vec2(width,height),Sense::hover());
+        let p=ui.painter().clone();
+        p.text(win.min+vec2(4.,6.),Align2::LEFT_TOP,crate::i18n::catalog::tr(title),font(22.,"bold"),TEXT);
+        let mut top=win.top()+42.;
+        if !description.is_empty(){
+            let f=font(13.,"regular");
+            p.text(pos2(win.left()+4.,top),Align2::LEFT_TOP,fit(ui,crate::i18n::catalog::tr(description),f.clone(),width-8.),f,TEXT_MUTED);
+            top+=24.;
+        }
+        sunset_rule(&p,Rect::from_min_size(pos2(win.left()+4.,top+3.),vec2((width-8.)*(0.60+0.40*chrome.phase),2.)),0.85);
+        let foot=Rect::from_min_max(pos2(win.left()+4.,win.bottom()-CONTROL-4.),pos2(win.right()-4.,win.bottom()-4.));
+        p.line_segment([pos2(win.left()+4.,foot.top()-9.),pos2(win.right()-4.,foot.top()-9.)],Stroke::new(1.0_f32,tokens.border));
+        if closable{
+            let x=Rect::from_center_size(pos2(win.right()-15.,win.top()+18.),vec2(28.,28.));
+            if icon_button(ui,x,(id,"x"),Icon::Close,false,"Close"){closed=true;}
+        }
+        let body=Rect::from_min_max(pos2(win.left()+4.,top+14.),pos2(win.right()-4.,foot.top()-12.));
+        content(ui,body,foot);
+    });
+    closed||(closable&&response.should_close())
+
 }
 
 /// Rounded-rectangle outline with subdivided straight edges (for vertex-coloured meshes).

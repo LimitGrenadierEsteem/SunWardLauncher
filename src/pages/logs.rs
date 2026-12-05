@@ -56,7 +56,7 @@ fn scroll_text(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    child.style_mut().visuals = vice_visuals();
+    child.style_mut().visuals = crate::providers::theme_provider::visuals_for(child.ctx());
     egui::ScrollArea::vertical()
         .id_salt(id)
         .stick_to_bottom(stick)
@@ -70,16 +70,29 @@ fn scroll_text(
 }
 
 impl Launcher {
-    pub(crate) fn logs_page(&mut self, ui: &mut Ui, area: Rect) {
+    fn filtered_log_lines(&self,live:bool)->Vec<(&str,LogKind)>{
+        let needle = self.log_filter.trim().to_lowercase();
+        if live {
+            self.logs
+                .iter()
+                .filter(|(line, _)| needle.is_empty() || line.to_lowercase().contains(&needle))
+                .map(|(line, kind)| (line.as_str(), *kind))
+                .collect()
+        } else {
+            self.last_log
+                .iter()
+                .filter(|line| needle.is_empty() || line.to_lowercase().contains(&needle))
+                .map(|line| (line.as_str(), LogKind::Out))
+                .collect()
+        }
+    }
+    pub(crate) fn logs_toolbar(&mut self,ui:&mut Ui,area:Rect)->f32 {
         let layout = LogsLayout::new(area);
         let p = ui.painter().clone();
         let lang = self.config.language;
-        let live = !self.logs.is_empty();
-        let line_count = if live {
-            self.logs.len()
-        } else {
-            self.last_log.len()
-        };
+        let model = self.ui_snapshot().logs.clone();
+        let live = model.live;
+        let line_count = model.line_count;
         let title = crate::i18n::catalog::message(
             if live { "logs.live" } else { "logs.last" },
             &[("count", &line_count.to_string())],
@@ -95,20 +108,7 @@ impl Launcher {
             true,
         );
 
-        let needle = self.log_filter.trim().to_lowercase();
-        let shown: Vec<(&str, LogKind)> = if live {
-            self.logs
-                .iter()
-                .filter(|(line, _)| needle.is_empty() || line.to_lowercase().contains(&needle))
-                .map(|(line, kind)| (line.as_str(), *kind))
-                .collect()
-        } else {
-            self.last_log
-                .iter()
-                .filter(|line| needle.is_empty() || line.to_lowercase().contains(&needle))
-                .map(|line| (line.as_str(), LogKind::Out))
-                .collect()
-        };
+        let shown=self.filtered_log_lines(live);
         let count = format!("{} / {}", shown.len(), line_count);
         p.text(
             pos2(area.right(), area.top() + 4.),
@@ -134,7 +134,7 @@ impl Launcher {
                     .join("\n"),
             );
         }
-        if button(
+        let folder=button(
             ui,
             layout.actions[1],
             "log-folder",
@@ -142,9 +142,7 @@ impl Launcher {
             Kind::Secondary,
             true,
             Some(Icon::Folder),
-        ) {
-            crate::saves::open_folder(&perf::logs_dir());
-        }
+        );
         let clear = button(
             ui,
             layout.actions[2],
@@ -154,10 +152,20 @@ impl Launcher {
             live,
             None,
         );
-        card(&p, layout.log, LINE);
+        if folder{self.dispatch(crate::providers::commands::Command::OpenLogsFolder);}
+        if clear{self.dispatch(crate::providers::commands::Command::ClearLogs);}
+        area.top()+80.
+    }
+    pub(crate) fn logs_text(&mut self,ui:&mut Ui,area:Rect)->f32{
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
+        let p=ui.painter().clone();
+        let model=self.ui_snapshot().logs.clone();
+        let live=model.live;let line_count=model.line_count;
+        let shown=self.filtered_log_lines(live);
+        card(&p, area, paint_tokens.color(LINE));
         scroll_text(
             ui,
-            layout.log.shrink2(vec2(10., 8.)),
+            area.shrink2(vec2(10., 8.)),
             ("log-scroll", live),
             true,
             |ui| {
@@ -176,7 +184,7 @@ impl Launcher {
                 let start = shown.len().saturating_sub(1500);
                 for &(t, k) in &shown[start..] {
                     let c = match k {
-                        LogKind::Info => ACCENT,
+                        LogKind::Info => paint_tokens.color(ACCENT),
                         LogKind::Warning => WARNING,
                         LogKind::Out if t.contains(" ERROR") || t.contains("panicked") => {
                             mix(DANGER, TEXT, 0.2)
@@ -196,14 +204,11 @@ impl Launcher {
                 }
             },
         );
-        if clear {
-            self.logs.clear();
-        }
-
-        self.draw_crash_tools(ui, layout.crashes);
+        area.bottom()
     }
 
-    fn draw_crash_tools(&mut self, ui: &mut Ui, right: Rect) {
+    pub(crate) fn draw_crash_tools(&mut self, ui: &mut Ui, right: Rect) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let p = ui.painter().clone();
         let lang = self.config.language;
         let title_y = right.top() + 3.;
@@ -226,7 +231,7 @@ impl Launcher {
             !self.crashes_busy,
             Some(Icon::Refresh),
         ) {
-            self.refresh_crashes();
+            self.dispatch(crate::providers::commands::Command::RefreshCrashes);
         }
         let mut y = right.top() + 38.;
         if self.diagnostics.crash_log.is_some() || self.diagnostics.crash_report.is_some() {
@@ -261,7 +266,7 @@ impl Launcher {
             pos2(right.left(), y),
             pos2(right.right(), (right.bottom() - 134.).max(y + 26.)),
         );
-        card(&p, list, LINE);
+        card(&p, list, paint_tokens.color(LINE));
         let items: Vec<String> = match &self.crashes {
             None if self.crashes_busy => {
                 vec![lang.tr("Listing crashes…", "Чтение списка сбоев…").into()]
@@ -330,7 +335,7 @@ impl Launcher {
         if !r.is_positive() {
             return;
         }
-        card(&p, r, LINE);
+        card(&p, r, paint_tokens.color(LINE));
         p.text(
             r.min + vec2(10., 10.),
             Align2::LEFT_TOP,

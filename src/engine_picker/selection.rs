@@ -52,7 +52,7 @@ impl Launcher {
                 .engine_picker
                 .installed
                 .iter()
-                .any(|e| &e.id == id && e.path(&manager::root()).is_file()),
+                .any(|e| &e.id == id && e.path(&self.providers.engines.root()).is_file()),
         }
     }
 
@@ -181,17 +181,26 @@ impl Launcher {
         // Refresh externally deployed packages only on an explicit interaction,
         // not on every rendered frame. The next frame updates the open list.
         if opened && enabled {
-            self.engine_picker.refresh_installed();
-            ui.ctx().request_repaint();
+            self.dispatch(crate::providers::commands::Command::RefreshInstalledEngines);
         }
-        if enabled && next != current && self.apply_choice(&next) {
-            self.engine_picker.choice = next;
-            self.engine_picker.acknowledge = false;
-            ui.ctx().request_repaint();
+        if enabled && next != current {
+            self.dispatch(crate::providers::commands::Command::SelectEngine(next));
         }
     }
 
-    pub(super) fn apply_choice(&mut self, choice: &Choice) -> bool {
+    pub(crate) fn select_engine_command(&mut self, choice: Choice, close: bool) {
+        if self.apply_choice(&choice) {
+            self.engine_picker.choice=choice;
+            self.engine_picker.acknowledge=false;
+            if close { self.engine_picker.open=false; }
+        }
+    }
+
+    pub(crate) fn close_engine_picker_command(&mut self) {
+        if !self.engine_picker.installing { self.engine_picker.open=false; self.prep_skip=false; }
+    }
+
+    pub(crate) fn apply_choice(&mut self, choice: &Choice) -> bool {
         if self.engine_selection_locked() || !self.choice_ready(choice) {
             return false;
         }
@@ -255,7 +264,7 @@ impl Launcher {
                 .installed
                 .iter()
                 .find(|e| &e.id == id)
-                .map(|e| e.path(&manager::root())),
+                .map(|e| e.path(&self.providers.engines.root())),
         }
         .filter(|path| path.is_file())
     }

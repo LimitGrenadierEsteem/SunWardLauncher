@@ -5,13 +5,15 @@ use eframe::egui::{self, pos2, vec2, Align2, Rect, Sense, Stroke, Ui};
 
 impl Launcher {
     pub(super) fn dropdown_field(&self, ui: &mut Ui, rect: Rect, id_value: u8, text: &str) -> bool {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let id = egui::Id::new(("dropdown", id_value));
         let r = ui.interact(rect, id, Sense::click());
         let picked = crate::pad_nav::clicked(ui, &r, true);
         let feedback = Feedback::read(ui, &r, true, picked);
         let p = ui.painter().clone();
         let rect = feedback.rect(rect);
-        feedback.field(&p, rect, RADIUS_MD as f32, self.dd == Some(id_value));
+        let open=if picked{self.dd!=Some(id_value)}else{self.dd==Some(id_value)};
+        feedback.field(&p,rect,paint_tokens.radius as f32,open);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
         let f = fit_font(ui, text, font(13.5, "semibold"), rect.width() - 44., 10.);
         let t = fit(ui, text, f.clone(), rect.width() - 44.);
@@ -22,13 +24,8 @@ impl Launcher {
             f,
             TEXT,
         );
-        let c = pos2(rect.max.x - 18., rect.center().y);
-        let s = Stroke::new(1.6_f32, SUNSET_PEACH);
-        let phase =
-            crate::motion::boolean(ui.ctx(), id.with("open"), self.dd == Some(id_value), 0.18);
-        let dy = 2. * (1. - 2. * phase);
-        p.line_segment([c + vec2(-4., -dy), c + vec2(0., dy)], s);
-        p.line_segment([c + vec2(0., dy), c + vec2(4., -dy)], s);
+        let phase=crate::theme::adaptive::dropdown_phase(ui.ctx(),id.with("open"),open);
+        crate::theme::adaptive::dropdown_arrow(&p,pos2(rect.max.x-18.,rect.center().y),phase,paint_tokens.primary_mid);
         hand(ui, &r);
         if t != text { r.on_hover_text(text); }
         picked
@@ -43,6 +40,7 @@ impl Launcher {
         phase: f32,
         open: bool,
     ) -> Option<usize> {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         const ROW: f32 = 30.;
         let below = (ui.clip_rect().max.y - field.max.y - 4.).max(0.);
         let above = (field.min.y - ui.clip_rect().min.y - 4.).max(0.);
@@ -88,15 +86,15 @@ impl Launcher {
             };
         }
         self.dd_scroll = self.dd_scroll.min(items.len().saturating_sub(vis));
-        let h = list.height() * ease(phase);
+        let h=list.height()*phase.clamp(0.,1.);
         let reveal_y = if upward { list.max.y - h } else { list.min.y };
         let reveal = Rect::from_min_size(pos2(list.min.x, reveal_y), vec2(list.width(), h))
             .intersect(ui.clip_rect());
         let p = ui
             .painter()
             .with_clip_rect(reveal.expand(1.).intersect(ui.clip_rect()));
-        p.rect_filled(list, RADIUS_MD, BG_100);
-        p.rect_stroke(list, RADIUS_MD, Stroke::new(1_f32, mix(LINE, SUNSET_ROSE, 0.42)), egui::StrokeKind::Inside);
+        p.rect_filled(list, paint_tokens.radius, paint_tokens.color(BG_100));
+        p.rect_stroke(list, paint_tokens.radius, Stroke::new(1_f32, mix(paint_tokens.color(LINE), paint_tokens.color(SUNSET_ROSE), 0.42)), egui::StrokeKind::Inside);
         let mut picked = None;
         for k in 0..vis {
             let i = self.dd_scroll + k;
@@ -120,7 +118,7 @@ impl Launcher {
             let on = i == selected;
             let row = feedback.rect(row);
             r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, open, on, &items[i]));
-            paint_menu_choice(ui, &p, row, feedback, &items[i], on);
+            paint_menu_choice(ui,&p,row,feedback,r.id,&items[i],on);
             if open { hand(ui, &r); }
             r.on_hover_text(&items[i]);
             if clicked {
@@ -138,7 +136,7 @@ impl Launcher {
             p.rect_filled(
                 Rect::from_min_size(pos2(track.min.x, ty), vec2(2., th)),
                 1,
-                LINE_HOVER,
+                paint_tokens.color(LINE_HOVER),
             );
         }
         picked

@@ -3,7 +3,7 @@
 use crate::i18n::catalog::{message, tr};
 use crate::theme::*;
 use crate::{Launcher, PlayCheck};
-use eframe::egui::{self, vec2, Color32, Rect, RichText, Sense, Stroke, Ui};
+use eframe::egui::{self, vec2, Rect, RichText, Sense, Ui};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Decision {
@@ -29,18 +29,11 @@ fn action(
 
 impl Launcher {
     pub(in crate::view) fn play_check_modal(&mut self, ctx: &egui::Context, time: f32) {
+        let paint_tokens=crate::providers::theme_provider::palette(ctx);
         let open = self.launch_modal_open();
-        // Keep the animation state primed when closed; every new opening fades
-        // in, but button hit targets stay stationary and work immediately.
-        let phase = ease(crate::motion::boolean(
-            ctx,
-            egui::Id::new("launch-check-entrance"),
-            open,
-            0.20,
-        ));
-        if !open {
-            return;
-        }
+        let modal_id=egui::Id::new(crate::providers::modals::spec(crate::providers::modals::ModalId::LaunchCheck).key);
+        if !open{crate::motion::modal(ctx,modal_id,false);return;}
+        let chrome=crate::theme::adaptive::ModalChrome::new(ctx,modal_id);
         let state = self.play_check;
         let checking = state.checking();
         let problems = match state {
@@ -48,35 +41,24 @@ impl Launcher {
             _ => None,
         };
         let width = (ctx.screen_rect().width() - 64.).clamp(280., 600.);
-        let frame = egui::Frame::new()
-            .fill(BG_100)
-            .stroke(Stroke::new(1., LINE_HOVER))
-            .corner_radius(16)
-            .inner_margin(18)
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 10],
-                blur: 24,
-                spread: 0,
-                color: Color32::from_black_alpha(155),
-            });
         let mut decision = Decision::None;
         let mut skip_prep = state.skip_preparation();
         let can_skip_prep = !checking && self.world_selected() && !self.shader_preparation_ready();
-        let response = egui::Modal::new(egui::Id::new("launch-check"))
-            .frame(frame)
-            .backdrop_color(Color32::from_black_alpha((100.+65.*phase) as u8))
-            .show(ctx, |ui| {
-                crate::theme::engine_controls::apply(ui);
+        let response=egui::Modal::new(modal_id)
+            .frame(chrome.frame(ctx)).backdrop_color(chrome.scrim())
+            .show(ctx,|ui|{
+                chrome.apply(ui);
                 ui.set_width(width);
-                ui.set_opacity(0.65+0.35*phase);
-                let header_color = if problems.is_some() { WARNING } else { ACCENT };
+                let header_color=if problems.is_some(){WARNING}else{paint_tokens.accent};
                 ui.label(RichText::new(tr("SUNWARD / SESSION LAUNCH")).font(font(11.5,"semibold")).color(header_color));
-                ui.label(RichText::new(tr(if checking { "Checking game files" } else if problems.is_some() {
-                    "File check found issues"
-                } else { "Ready to play?" })).font(font(26.,"bold")).color(TEXT));
-                let (rule, _) = ui.allocate_exact_size(vec2(width, 3.), Sense::hover());
-                sunset_rule(ui.painter(), Rect::from_min_size(rule.min, vec2(rule.width()*(0.6+0.4*phase),3.)), 0.9);
-                egui::Frame::new().fill(BG_200).corner_radius(RADIUS_MD).inner_margin(12).show(ui, |ui| {
+                ui.horizontal(|ui|{
+                    let (icon_rect,_)=ui.allocate_exact_size(vec2(29.,32.),Sense::hover());
+                    let lead=if checking{Icon::Refresh}else if problems.is_some(){Icon::Warning}else{Icon::Shield};
+                    crate::theme::adaptive::dynamic_icon(ui.painter(),modal_id.with("status-icon"),lead,icon_rect.center(),24.,header_color);
+                    ui.label(RichText::new(tr(if checking{"Checking game files"}else if problems.is_some(){"File check found issues"}else{"Ready to play?"})).font(font(26.,"bold")).color(TEXT));
+                });
+                chrome.rule(ui,width);
+                egui::Frame::new().fill(paint_tokens.color(BG_200)).corner_radius(paint_tokens.radius).inner_margin(12).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr("Engine")).color(TEXT_MUTED));
@@ -91,8 +73,8 @@ impl Launcher {
                     ui.label(RichText::new(tr("Checking archives and game files in read-only mode. The game will start when the check passes.")).color(TEXT_MUTED));
                     let (r,_) = ui.allocate_exact_size(vec2(width,6.),Sense::hover());
                     if crate::motion::reduced(ctx) {
-                        ui.painter().rect_filled(r,3.,BG_200);
-                        ui.painter().rect_filled(Rect::from_center_size(r.center(),vec2(r.width()*0.22,6.)),3.,ACCENT);
+                        ui.painter().rect_filled(r,3.,paint_tokens.color(BG_200));
+                        ui.painter().rect_filled(Rect::from_center_size(r.center(),vec2(r.width()*0.22,6.)),3.,paint_tokens.color(ACCENT));
                     } else { progress(ui.painter(),r,None,time); }
                     ui.label(RichText::new(tr("Cancel prevents automatic launch. The current read-only scan may finish.")).font(font(12.,"regular")).color(TEXT_MUTED));
                 } else {
@@ -143,12 +125,12 @@ impl Launcher {
             decision = Decision::Cancel;
         }
         match decision {
-            Decision::Verify => self.verify_then_play(),
-            Decision::Skip => self.play_without_verification(),
-            Decision::Cancel => self.cancel_play_check(),
+            Decision::Verify => self.dispatch(crate::providers::commands::Command::VerifyThenPlay),
+            Decision::Skip => self.dispatch(crate::providers::commands::Command::PlayWithoutVerification),
+            Decision::Cancel => self.dispatch(crate::providers::commands::Command::CancelPlayCheck),
             Decision::Report => {
-                self.cancel_play_check();
-                self.go(crate::Page::Verify);
+                self.dispatch(crate::providers::commands::Command::CancelPlayCheck);
+                self.dispatch(crate::providers::commands::Command::Navigate(crate::Page::Verify));
             }
             Decision::None => {}
         }

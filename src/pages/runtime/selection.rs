@@ -5,29 +5,36 @@ impl Launcher {
             let lang=self.config.language;
             let busy = busy || self.engine_selection_locked();
             let p = ui.painter().clone();
-            let r = Self::take(ui, w, 18.);
-            caption(&p, r.min, Align2::LEFT_TOP, lang.tr("Runtime","Игровой runtime"));
             let r = Self::take(ui, w, 42.);
             self.installed_engine_selector(ui, r, "runtime-settings", self.running);
             let r = Self::take(ui, w, 44.);
             let half = (w - 10.) / 2.;
             if button(ui, Rect::from_min_size(r.min, vec2(half, 44.)), "engine-registry",
                 lang.tr("Manage engines", "Управление движками"), Kind::Secondary, !self.engine_selection_locked(), Some(Icon::Server)) {
-                self.open_engine_picker();
+                self.dispatch(crate::providers::commands::Command::OpenEnginePicker);
             }
             if button(ui, Rect::from_min_size(pos2(r.min.x + half + 10., r.min.y), vec2(half, 44.)), "rt-pick-local",
                 lang.tr("Add local EXE", "Добавить локальный EXE"), Kind::Secondary, !self.engine_selection_locked(), Some(Icon::Folder)) {
-                self.pick_local_exe();
+                self.dispatch(crate::providers::commands::Command::PickLocalExecutable);
             }
             if self.local_selected() {
                 let r = Self::take(ui, w, 44.);
                 let field = Rect::from_min_size(r.min, vec2(w - 120., 44.));
-                if text_field(ui, field, "rt-exe", &mut self.config.local_exe, "scarlett.exe", Some(Icon::Server), !busy).lost_focus() {
-                    self.save();
-                    self.refresh_local();
-                }
+                // Keep uncommitted text outside Config until focus leaves the
+                // editor. An externally picked executable invalidates the draft.
+                let draft_id=ui.id().with("rt-exe-draft");
+                let source=crate::providers::bindings::LOCAL_EXE.get(&self.editor_view_model());
+                let mut draft=ui.ctx().data(|d|d.get_temp::<(String,String)>(draft_id))
+                    .filter(|(old,_)|old==&source).map(|(_,text)|text).unwrap_or_else(||source.clone());
+                let response=text_field(ui,field,"rt-exe",&mut draft,"scarlett.exe",Some(Icon::Server),!busy);
+                if response.lost_focus() && !busy {
+                    self.edit(crate::providers::bindings::LOCAL_EXE.change(draft.clone()));
+                    ui.ctx().data_mut(|d|d.remove::<(String,String)>(draft_id));
+                }else if !busy{
+                    ui.ctx().data_mut(|d|d.insert_temp(draft_id,(source,draft)));
+                }else{ui.ctx().data_mut(|d|d.remove::<(String,String)>(draft_id));}
                 if button(ui, Rect::from_min_size(pos2(field.max.x + 10., r.center().y - CONTROL / 2.), vec2(110., CONTROL)), "rt-browse", lang.tr("Browse","Обзор"), Kind::Secondary, !busy, Some(Icon::Folder)) {
-                    self.pick_local_exe();
+                    self.dispatch(crate::providers::commands::Command::PickLocalExecutable);
                 }
                 let r = Self::take(ui, w, 18.);
                 let (text, color) = if self.config.local_exe.trim().is_empty() {
@@ -48,15 +55,15 @@ impl Launcher {
                 caption(&p, pos2(r.min.x, r.min.y + 4.), Align2::LEFT_TOP, lang.tr("Local build cache (SCARLETT_CACHE_DIR)","Кэш локальной сборки (SCARLETT_CACHE_DIR)"));
                 let r = Self::take(ui, w, 44.);
                 let field = Rect::from_min_size(r.min, vec2(w - 240., 44.));
-                if text_field(ui, field, "rt-cache", &mut self.config.local_cache, "Cache folder (empty: <cache>\\local)", Some(Icon::Folder), !busy).changed() {
-                    self.save();
+                let mut draft=crate::providers::bindings::LOCAL_CACHE.get(&self.editor_view_model());
+                if text_field(ui, field, "rt-cache", &mut draft, "Cache folder (empty: <cache>\\local)", Some(Icon::Folder), !busy).changed() {
+                    self.edit(crate::providers::bindings::LOCAL_CACHE.change(draft));
                 }
                 if button(ui, Rect::from_min_size(pos2(field.max.x + 10., r.center().y - CONTROL / 2.), vec2(110., CONTROL)), "rt-cache-browse", lang.tr("Browse","Обзор"), Kind::Secondary, !busy, Some(Icon::Folder)) {
-                    self.pick_local_cache();
+                    self.dispatch(crate::providers::commands::Command::PickLocalCache);
                 }
                 if button(ui, Rect::from_min_size(pos2(field.max.x + 130., r.center().y - CONTROL / 2.), vec2(110., CONTROL)), "rt-cache-def", lang.tr("Default","По умолч."), Kind::Secondary, !busy, Some(Icon::Refresh)) {
-                    self.config.local_cache.clear();
-                    self.save();
+                    self.edit(crate::providers::bindings::LOCAL_CACHE.change(String::new()));
                 }
                 let r = Self::take(ui, w, 18.);
                 let note = format!("Runs use {} (Experimental adds -experimental).", self.scarlett_cache_base().display());
@@ -86,7 +93,7 @@ impl Launcher {
                 let allowed = !self.preset_selection_locked();
                 let detail = fit(ui, &meta, font(12., "regular"), w - 60.);
                 if ui.add_enabled_ui(allowed, |ui| choice(ui, r, ("rt-preset", pr), lang.preset_name(pr), &detail, self.config.preset == pr)).inner {
-                    self.select_preset(pr);
+                    self.dispatch(crate::providers::commands::Command::SelectPreset(pr));
                 }
             }
             let lang = self.config.language;
@@ -95,7 +102,7 @@ impl Launcher {
                 ui.label(lang.tr("Interface language","Язык интерфейса"));
                 let mut selected=lang;
                 for language in crate::i18n::Language::ALL { ui.selectable_value(&mut selected, language, language.native_name()); }
-                if selected!=lang {self.config.language=selected;crate::i18n::catalog::set_language(selected);self.save();ui.ctx().request_repaint();}
+                if selected!=lang {self.dispatch(crate::providers::commands::Command::SetLanguage(selected));}
             });
     }
 }

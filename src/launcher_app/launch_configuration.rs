@@ -10,15 +10,15 @@ impl Launcher {
     /// `scarlett.toml` (SCARLETT_CONFIG), written here.
     pub fn play_env(&self, game: &std::path::Path) -> Vec<(&'static str, String)> {
         let cache = self.scarlett_cache();
-        let mut env = match self.config.preset.as_str() {
-            presets::EXPERIMENTAL => presets::experimental_env(game, &cache),
-            presets::LOOK => presets::look_env(game, &cache),
-            presets::CUSTOM => {
+        let mut env = match presets::spec(&self.config.preset).mode {
+            presets::PresetMode::Experimental => presets::experimental_env(game, &cache),
+            presets::PresetMode::Look => presets::look_env(game, &cache),
+            presets::PresetMode::Custom => {
                 let mut e = engine::world_env(&self.config, game, &self.config.cache_dir);
                 presets::set(&mut e, "SCARLETT_CACHE_DIR", cache.display().to_string());
                 e
             }
-            _ => presets::stable_env(game, &cache),
+            presets::PresetMode::Stable => presets::stable_env(game, &cache),
         };
         let t = &self.config.tuning;
         let fsr = tuning::fsr_available(&self.scarlett_dir(), game);

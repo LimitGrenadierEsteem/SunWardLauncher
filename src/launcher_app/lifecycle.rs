@@ -2,9 +2,13 @@ use super::*;
 
 impl Launcher {
     pub(super) fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        Self::with_providers(cc, providers::Providers::local(ui_profile::enabled()))
+    }
+
+    pub(crate) fn with_providers(cc: &eframe::CreationContext<'_>, providers: providers::Providers) -> Self {
         let profiling = ui_profile::enabled();
         window_placement::center_on_start(cc);
-        theme::install(&cc.egui_ctx);
+        providers.design.install(&cc.egui_ctx);
         let (tx, rx) = channel();
         let mark = {
             let img = image::load_from_memory(include_bytes!("../../assets/logo.png")).unwrap().to_rgba8();
@@ -20,14 +24,11 @@ impl Launcher {
                 Err(error) => (None, Some(error)),
             }
         };
-        let mut config = if profiling {
-            // Profiling must not rename a malformed config or save migrations.
-            std::fs::read(config_path()).ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default()
-        } else {
-            load_config(&config_path())
-        };
+        let mut config = providers.settings.load();
+        providers.theme.apply(&cc.egui_ctx, config.theme);
+        let settings_state = providers::settings_state::SettingsState::new(&config);
+        let repaint = cc.egui_ctx.clone();
+        let provider_events = providers.web.events.subscribe_providers(Some(Arc::new(move || repaint.request_repaint())));
         i18n::catalog::set_language(config.language);
         if let Some(base) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
             // Settings moved over from the former data folder still point into it.
@@ -45,15 +46,22 @@ impl Launcher {
             config.cache_dir = game::default_cache();
         }
         let game_ok = !config.game_path.is_empty() && valid_game(std::path::Path::new(&config.game_path));
-        let game_checks = if game_ok { game::verify(std::path::Path::new(&config.game_path)) } else { Vec::new() };
+        let game_checks = if game_ok { providers.files.quick_check(std::path::Path::new(&config.game_path)) } else { Vec::new() };
         if game_ok {
             game_files::remember_game_folder(&mut config.recent_game_folders, &config.game_path);
         } else {
             config.recent_game_folders.truncate(6);
         }
         let game_edit = config.game_path.clone();
-        let sys = report::system();
+        let sys = providers.hardware.system();
         let l = Launcher {
+            providers: providers.clone(),
+            command_bus: providers::commands::CommandBus::new(cc.egui_ctx.clone()),
+            ui_state: Default::default(),
+            module_lifecycle: Default::default(),
+            settings_state,
+            config_revision: 0,
+            provider_events,
             ui_profile: ui_profile::UiProfile::new(),
             benchmark_auto_intro: false,
             benchmark_live_world: false,
@@ -67,7 +75,7 @@ impl Launcher {
             page_at: Instant::now() - std::time::Duration::from_secs(1),
             started: Instant::now(),
             config,
-            engine_picker: engine_picker::Picker::new(),
+            engine_picker: engine_picker::Picker::new(providers.engines.clone()),
             runtime: RuntimeState {
                 capabilities: Default::default(),
                 runtime_dir: None,
@@ -84,7 +92,7 @@ impl Launcher {
             },
             updates: UpdateState {
                 update: None,
-                update_note: update::staged().map(|version| i18n::catalog::message("update.staged", &[("version", &version.to_string())])).unwrap_or_default(),
+                update_note: providers.updates.staged().map(|version| i18n::catalog::message("update.staged", &[("version", &version.to_string())])).unwrap_or_default(),
                 update_busy: false,
                 restart_after_update: false,
             },
@@ -110,7 +118,7 @@ impl Launcher {
             build: None,
             header: None,
             header_for: None,
-            presence: discord::Presence::new(),
+            presence: (providers.presence)(),
             presence_last: None,
             run_started: 0,
             play_after_build: false,
@@ -126,7 +134,7 @@ impl Launcher {
             folder_note: (String::new(), true),
             folder_busy: false,
             settings_tab: 0,
-            monitors: display::monitors(),
+            monitors: providers.hardware.monitors(),
             dd: None,
             dd_scroll: 0,
             running: None,
@@ -187,7 +195,7 @@ impl Launcher {
             l.settings_tab = 1;
         }
         if let Some(t) = std::env::args().find_map(|a| a.strip_prefix("--tab=").map(str::to_string)) {
-            l.settings_tab = ["game", "display", "options", "about", "runtime", "features"].iter().position(|n| *n == t).unwrap_or(l.settings_tab);
+            l.settings_tab = providers::navigation::tab_index(&t).unwrap_or(l.settings_tab);
         }
         // A setup from before the wizard skips it; one left mid-way resumes where it was.
         if !l.config.wizard_done && l.game_ok && l.config.wizard_step.is_none() {
@@ -202,18 +210,7 @@ impl Launcher {
         }
         // `--page=<name>` opens a page (screenshots, support); `--wizard=N` a wizard step.
         if let Some(p) = std::env::args().find_map(|a| a.strip_prefix("--page=").map(str::to_string)) {
-            l.page = match p.as_str() {
-                "play" => Page::Play,
-                "session" | "tools" => Page::Session,
-                "news" => Page::News,
-                "setup" => Page::Setup,
-                "logs" => Page::Logs,
-                "links" => Page::Links,
-                "saves" => Page::Saves,
-                "verify" => Page::Verify,
-                "welcome" => Page::Welcome,
-                _ => l.page,
-            };
+            l.page = providers::modules::ModuleRegistry::route(&p).unwrap_or(l.page);
             if crate::view::is_tools_page(l.page) && l.page != Page::Logs { l.tools_return = l.page; }
             match l.page {
                 Page::Saves => l.refresh_saves(),
@@ -308,6 +305,17 @@ impl eframe::App for Launcher {
         }
         self.follow_game(ctx);
         self.update_presence();
+        if !self.hidden_to_tray&&!ui_profile::enabled()&&self.providers.theme.tick(ctx,self.config.theme){
+            self.ui_state.invalidate_native();
+        }
+        if !self.hidden_to_tray&&!ui_profile::enabled()&&!self.modal_state().blocks()&&self.dd.is_none()
+            &&!ctx.wants_keyboard_input()&&!ctx.memory(|m|m.any_popup_open())
+            &&ctx.input(|i|i.events.is_empty()&&!i.pointer.any_down())
+            &&self.providers.presentation.refresh(false){
+            self.ui_state.invalidate_native();ctx.request_repaint();
+        }
+        self.sync_ui_state();
+        self.sync_module_lifecycle();
         if self.hidden_to_tray {
             // Rendering can stop entirely. Output collection/file writes run
             // on the pipe readers; the tray and completion watcher wake us.
@@ -318,6 +326,7 @@ impl eframe::App for Launcher {
         self.refresh_header(ctx);
         if let Some(timer) = timing.as_mut() { timer.events_finished(); }
         self.draw(ctx);
+        if ctx.input(|i| !i.events.is_empty()) { self.sync_ui_state(); self.sync_module_lifecycle(); }
         if let Some(timer) = timing.as_mut() { timer.draw_finished(); }
         self.screenshot(ctx);
         self.ui_profile.finish_frame(ctx, timing, self.config.language, self.config.reduced_motion);
@@ -325,6 +334,7 @@ impl eframe::App for Launcher {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Invalidate worker wake handles before stopping the child process.
+        let _ = self.module_lifecycle.stop();
         drop(self.tray.take());
         self.stop_run();
         std::thread::sleep(std::time::Duration::from_millis(250));

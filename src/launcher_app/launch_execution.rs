@@ -56,7 +56,7 @@ impl Launcher {
             self.log(format!("Unchecked launch: missing files: {}", game::missing(&self.game_checks).join(", ")), LogKind::Warning);
         }
         if policy.check_archives() {
-            let archive_failures = verify::archive_preflight(std::path::Path::new(&self.config.game_path));
+            let archive_failures = self.providers.files.archive_preflight(std::path::Path::new(&self.config.game_path));
             if !archive_failures.is_empty() {
                 self.status = format!("{}: {}", self.config.language.tr(
                     "Game archive preflight failed", "Ошибка предварительной проверки архивов"),
@@ -369,6 +369,7 @@ impl Launcher {
         self.shader = None;
         self.pipelines = None;
         self.status = "Building shaders…".into();
-        std::thread::spawn(move || shaderbuild::build(job));
+        let provider = self.providers.runtime.clone();
+        std::thread::spawn(move || provider.build_shaders(job));
     }
 }

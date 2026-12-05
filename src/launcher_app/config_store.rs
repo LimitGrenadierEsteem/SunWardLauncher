@@ -34,7 +34,7 @@ pub fn save_config(path: &std::path::Path, config: &Config) -> Result<(), String
 
 /// An incomplete or uncommitted snapshot is never a source of truth. Only
 /// the same-directory rename publishes a fully written configuration.
-fn save_snapshot(
+pub(crate) fn save_snapshot(
     path: &std::path::Path,
     bytes: &[u8],
     before_commit: impl FnOnce() -> std::io::Result<()>,

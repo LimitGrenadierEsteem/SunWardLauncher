@@ -1,11 +1,10 @@
 //! Window caption, navigation and native window controls.
-use super::tools::is_tools_page;
 use crate::theme::*;
 use crate::{Launcher, Page};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Ui};
 
 /// True once an update is downloaded and waits for the next start.
-pub(super) fn update_staged_label(note: &str) -> bool {
+pub(crate) fn update_staged_label(note: &str) -> bool {
     note.contains("next time you start")
 }
 
@@ -74,6 +73,7 @@ pub(super) fn window_controls(ui: &mut Ui, header: &HeaderLayout, ctx: &egui::Co
 
 /// Community action: a stable hit rectangle, shared motion/focus, no IPC dependency.
 fn discord_button(ui: &mut Ui, rect: Rect, enabled: bool) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
     use crate::i18n::catalog::tr;
     let enabled = enabled && ui.is_enabled();
     let response = ui.interact(rect, egui::Id::new("discord-community-invite"),
@@ -89,7 +89,7 @@ fn discord_button(ui: &mut Ui, rect: Rect, enabled: bool) {
     let pressed = Color32::from_rgb(0x47, 0x52, 0xc4);
     let fill = if enabled {
         mix(mix(blurple, hover, feedback.hover), pressed, feedback.press)
-    } else { mix(BG_200, blurple, 0.3) };
+    } else { mix(paint_tokens.color(BG_200), blurple, 0.3) };
     p.rect_filled(draw, 8, fill);
     let ink = if enabled { Color32::WHITE } else { TEXT_MUTED };
     let f = font(13., "semibold");
@@ -220,6 +220,7 @@ mod header_tests {
 
 impl Launcher {
     pub(super) fn top_bar(&mut self, ui: &mut Ui, header: &HeaderLayout) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let p = ui.painter().clone();
         let slot = Rect::from_min_size(header.bounds.min + vec2(14., 3.), vec2(62., 62.));
         let title_x = if let Some((logo, size)) = crate::skin::header_logo(ui.ctx(), slot.size()) {
@@ -252,7 +253,7 @@ impl Launcher {
             Align2::LEFT_TOP,
             "PC PORT / KAYLA'S SYSTEMS",
             font(10., "regular"),
-            SUNSET_PEACH,
+            paint_tokens.color(SUNSET_PEACH),
             0.85,
         );
         let blocked = self.confirm_precompile || self.engine_picker.open
@@ -275,22 +276,10 @@ impl Launcher {
             || update_staged_label(&self.updates.update_note)
     }
 
-    pub(super) fn open_primary_page(&mut self, page: Page) {
-        if page == Page::Session {
-            if !is_tools_page(self.page) || self.page == Page::Logs {
-                let target = if self.tools_return == Page::Logs {
-                    Page::Session
-                } else {
-                    self.tools_return
-                };
-                self.go(target);
-            }
-        } else {
-            self.go(page);
-        }
-    }
+
 
     fn session_pill(&mut self, ui: &mut Ui, rect: Rect) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         use crate::i18n::catalog::tr;
         let compact = rect.height() < 25.;
         let f = font(if compact { 11. } else { 12.5 }, "semibold");
@@ -333,19 +322,19 @@ impl Launcher {
                     None => mode.to_owned(),
                 },
                 Icon::Download,
-                if self.paused() { WARNING } else { ACCENT },
+                if self.paused() { WARNING } else { paint_tokens.color(ACCENT) },
             )
         } else if self.verify_busy {
             target = Some(Page::Verify);
-            (tr("Checking game files").to_owned(), Icon::Check, ACCENT)
+            (tr("Checking game files").to_owned(), Icon::Check, paint_tokens.color(ACCENT))
         } else if self.engine_picker.installing {
-            (tr("Installing engine").to_owned(), Icon::Download, ACCENT)
+            (tr("Installing engine").to_owned(), Icon::Download, paint_tokens.color(ACCENT))
         } else if self.saves_busy {
             target = Some(Page::Saves);
-            (tr("Working with saves").to_owned(), Icon::History, ACCENT)
+            (tr("Working with saves").to_owned(), Icon::History, paint_tokens.color(ACCENT))
         } else {
             let staged = if update_staged_label(&self.updates.update_note) {
-                crate::update::staged()
+                self.providers.updates.staged()
             } else {
                 None
             };
@@ -375,7 +364,7 @@ impl Launcher {
                     f,
                     0.,
                 ) {
-                    self.update_now(ui.ctx());
+                    self.dispatch(crate::providers::commands::Command::UpdateNow);
                 }
                 return;
             }
@@ -399,7 +388,7 @@ impl Launcher {
         p.rect_filled(
             draw,
             7,
-            mix(fade(BG_100, 0.52), BG_200, feedback.hover * 0.75),
+            mix(fade(paint_tokens.color(BG_100), 0.52), paint_tokens.color(BG_200), feedback.hover * 0.75),
         );
         icon(
             p,
@@ -426,16 +415,17 @@ impl Launcher {
             );
             hand(ui, &response);
         }
-        feedback.finish(p, draw, 7., ACCENT);
+        feedback.finish(p, draw, 7., paint_tokens.color(ACCENT));
         response.on_hover_text(&label);
         if clicked {
             if let Some(page) = target {
-                self.go(page);
+                self.dispatch(crate::providers::commands::Command::Navigate(page));
             }
         }
     }
 
     pub(super) fn story_title(&self, ui: &mut Ui, r: Rect) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         if r.width() < 200. {
             return;
         }
@@ -448,14 +438,14 @@ impl Launcher {
             Align2::LEFT_TOP,
             "VICE CITY / LEONIDA",
             font(12., "semibold"),
-            SUNSET_PEACH,
+            paint_tokens.color(SUNSET_PEACH),
             0.8,
         );
         let title = "grand theft auto VI";
         let mut f = font((r.width() * 0.115).clamp(24., 46.), "title");
         let measured = text_width(ui, title, f.clone());
         f.size = (f.size * ((r.width() - 28.) / measured).min(1.)).max(18.);
-        p.text(pos2(x, y + 25.), Align2::LEFT_TOP, fit(ui, title, f.clone(), r.width() - 28.), f, SUNSET_CREAM);
+        p.text(pos2(x, y + 25.), Align2::LEFT_TOP, fit(ui, title, f.clone(), r.width() - 28.), f, paint_tokens.color(SUNSET_CREAM));
         sunset_rule(&p, Rect::from_min_size(pos2(x, y + 79.), vec2(76., 3.)), 0.85);
     }
 }

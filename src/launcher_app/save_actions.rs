@@ -16,8 +16,9 @@ impl Launcher {
         }
         self.saves_busy = true;
         let (exe, env, tx) = (self.scarlett_path(), self.tool_env(), self.tx.clone());
+        let provider = self.providers.runtime.clone();
         std::thread::spawn(move || {
-            let r = cli::run(&exe, &["saves".into(), "list".into()], &env).map(|t| cli::parse_saves(&t)).map_err(|e| {
+            let r = provider.run_cli(&exe, &["saves".into(), "list".into()], &env).map(|t| cli::parse_saves(&t)).map_err(|e| {
                 if cli::unknown_command(&e) { "This runtime build has no `saves` command; the launcher still backs up the save files before every Play.".to_string() } else { e }
             });
             let _ = tx.send(Message::Saves(r));
@@ -28,8 +29,9 @@ impl Launcher {
     pub fn list_backups(&mut self, slot: &str) {
         let (exe, env, tx, slot) = (self.scarlett_path(), self.tool_env(), self.tx.clone(), slot.to_string());
         let generation = self.save_listing_generation;
+        let provider = self.providers.runtime.clone();
         std::thread::spawn(move || {
-            let r = cli::run(&exe, &["saves".into(), "restore".into(), slot.clone()], &env).map(|t| cli::parse_backups(&t));
+            let r = provider.run_cli(&exe, &["saves".into(), "restore".into(), slot.clone()], &env).map(|t| cli::parse_backups(&t));
             let _ = tx.send(Message::Backups(generation, slot, r));
         });
     }
@@ -41,10 +43,11 @@ impl Launcher {
         self.saves_busy = true;
         self.saves_msg = format!("Running scarlett saves {}…", args.join(" "));
         let (exe, env, tx) = (self.scarlett_path(), self.tool_env(), self.tx.clone());
+        let provider = self.providers.runtime.clone();
         std::thread::spawn(move || {
             let mut a = vec!["saves".to_string()];
             a.extend(args);
-            let _ = tx.send(Message::SavesDone(cli::run(&exe, &a, &env)));
+            let _ = tx.send(Message::SavesDone(provider.run_cli(&exe, &a, &env)));
         });
     }
 
@@ -55,8 +58,9 @@ impl Launcher {
         }
         self.crashes_busy = true;
         let (exe, env, tx) = (self.scarlett_path(), self.tool_env(), self.tx.clone());
+        let provider = self.providers.runtime.clone();
         std::thread::spawn(move || {
-            let r = match cli::run(&exe, &["crashes".into(), "list".into()], &env) {
+            let r = match provider.run_cli(&exe, &["crashes".into(), "list".into()], &env) {
                 Ok(t) => Ok(t.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect()),
                 Err(e) if cli::unknown_command(&e) => {
                     // builds before fx-stable: read the crash folders and the old reports directly

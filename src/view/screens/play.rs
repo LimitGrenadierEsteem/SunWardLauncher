@@ -2,42 +2,14 @@
 use crate::flow::Stage;
 use crate::i18n::catalog;
 use crate::theme::*;
-use crate::view::{layout::home_card, status::SessionReadiness};
-use crate::{game, saves, Launcher, Page, RunKind, GAME_EXE, VERSION};
+use crate::view::status::SessionReadiness;
+#[cfg(test)]
+use crate::view::layout::home_card;
+use crate::{game, Launcher, Page, RunKind, GAME_EXE, VERSION};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, Ui};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-/// A single, testable decision for the main action. In particular, Play
-/// never opens an engine picker or silently changes the selected engine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlayAction {
-    Play,
-    SelectFolder,
-    Unavailable,
-    Busy,
-    Stop,
-    Stopping,
-}
-
-impl SessionReadiness {
-    fn action(self) -> PlayAction {
-        if self.running.is_some() {
-            if self.stopping {
-                PlayAction::Stopping
-            } else {
-                PlayAction::Stop
-            }
-        } else if self.busy || self.stage == Stage::BuildingShaders {
-            PlayAction::Busy
-        } else if !self.game_found {
-            PlayAction::SelectFolder
-        } else if !self.engine_ready {
-            PlayAction::Unavailable
-        } else {
-            PlayAction::Play
-        }
-    }
-}
+use crate::providers::view_model::PlayAction;
 
 #[derive(Clone, Copy)]
 struct PlayLayout {
@@ -47,8 +19,12 @@ struct PlayLayout {
 }
 
 impl PlayLayout {
+    #[cfg(test)]
     fn new(area: Rect) -> Self {
-        let card = home_card(area);
+        Self::from_card(home_card(area))
+    }
+    #[cfg(test)]
+    fn from_card(card: Rect) -> Self {
         Self {
             x: card.left() + 16.,
             y: card.top() + 16.,
@@ -98,29 +74,45 @@ impl PlayLayout {
 }
 
 impl Launcher {
-    pub(in crate::view) fn play_page(&mut self, ui: &mut Ui, area: Rect, time: f32) {
-        let layout = PlayLayout::new(area);
-        let state = SessionReadiness::capture(self);
-        let card = home_card(area);
+    pub(in crate::view) fn draw_home_deck(&self, ui: &mut Ui, area: Rect)->Rect {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
+        let card = self.layout_schema().home_card(area);
         let p = ui.painter();
         p.rect_filled(card.translate(vec2(0.,4.)), 15, Color32::from_black_alpha(85));
-        diagonal_fill(p, card, 15., |v| mix(fade(mix(BG_100, SUNSET_PLUM, 0.9), 0.98), fade(BG_000, 0.98), v));
-        p.rect_stroke(card, 15, Stroke::new(1.0_f32, mix(LINE, SUNSET_ROSE, 0.48)), egui::StrokeKind::Inside);
-        self.play_readiness_header(ui, layout, state);
-        caption(ui.painter(), pos2(layout.x, layout.y + 172.), Align2::LEFT_TOP, catalog::tr("Launch configuration"));
-        self.installed_engine_selector(ui, layout.engine_select_rect(), "home", state.running);
-        self.preset_selector(ui, layout.preset_select_rect(), "home");
-        self.play_primary_action(ui, layout, state);
-        self.play_preparation_progress(ui, layout, time);
-        self.play_secondary_actions(ui, layout, state.running);
-        self.play_status_panel(ui, layout, state);
+        let palette=crate::providers::theme_provider::palette(ui.ctx());
+        let top=if palette.artwork { mix(paint_tokens.color(BG_100),paint_tokens.color(SUNSET_PLUM),0.9) } else { palette.panel };
+        let edge=if palette.artwork { mix(paint_tokens.color(LINE),paint_tokens.color(SUNSET_ROSE),0.48) } else { palette.border };
+        diagonal_fill(p,card,15.,|v|mix(fade(top,0.98),fade(palette.background,0.98),v));
+        p.rect_stroke(card,15,Stroke::new(1.0_f32,edge),egui::StrokeKind::Inside);
+        card
+    }
+    pub(in crate::view) fn home_block(&mut self,block:crate::providers::presentation::BlockId,ui:&mut Ui,rect:Rect,time:f32)->f32{
+        use crate::providers::presentation::BlockId::*;
+        let offset=match block{HomeReadiness=>0.,HomeSelectors=>172.,HomePrimary=>245.,HomeProgress=>318.,HomeSecondary=>331.,HomeStatus=>391.,_=>unreachable!()};
+        let layout=PlayLayout{x:rect.left(),y:rect.top()-offset,width:rect.width()};
+        let state=self.session_view_model();
+        match block{
+            HomeReadiness=>self.play_readiness_header(ui,layout,state),
+            HomeSelectors=>{
+                caption(ui.painter(),pos2(layout.x,layout.y+172.),Align2::LEFT_TOP,catalog::tr("Launch configuration"));
+                self.installed_engine_selector(ui,layout.engine_select_rect(),"home",state.running);
+                self.preset_selector(ui,layout.preset_select_rect(),"home");
+            }
+            HomePrimary=>self.play_primary_action(ui,layout,state),
+            HomeProgress=>self.play_preparation_progress(ui,layout,time),
+            HomeSecondary=>self.play_secondary_actions(ui,layout,state.running),
+            HomeStatus=>self.play_status_panel(ui,layout,state),
+            _=>unreachable!()
+        }
+        rect.bottom()
     }
 
     fn play_readiness_header(&mut self, ui: &mut Ui, layout: PlayLayout, state: SessionReadiness) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let p = ui.painter().clone();
         let lang = self.config.language;
         let PlayLayout { x, y, width, .. } = layout;
-        let phase = crate::motion::entrance(ui.ctx(), self.page_at.elapsed().as_secs_f32(), 0.22);
+        let phase = crate::motion::entrance_for(ui.ctx(),self.page_at.elapsed().as_secs_f32(),crate::providers::design::MotionRole::Page);
         sunset_rule(&p, Rect::from_min_size(pos2(x, y + 4.), vec2(36. * phase, 3.)), 1.);
         spaced(
             &p,
@@ -128,7 +120,7 @@ impl Launcher {
             Align2::LEFT_TOP,
             catalog::tr("WELCOME TO"),
             font(12., "semibold"),
-            SUNSET_PEACH,
+            paint_tokens.color(SUNSET_PEACH),
             1.1,
         );
         p.text(
@@ -136,7 +128,7 @@ impl Launcher {
             Align2::LEFT_TOP,
             "LEONIDA.",
             font(63., "black"),
-            SUNSET_CREAM,
+            paint_tokens.color(SUNSET_CREAM),
         );
         p.text(
             pos2(x, y + 86.),
@@ -153,11 +145,11 @@ impl Launcher {
             };
             p.text(pos2(x + width, y + 86.), Align2::RIGHT_TOP,
                 fit(ui, mode, font(11., "semibold"), width * 0.32),
-                font(11., "semibold"), SUNSET_ROSE);
+                font(11., "semibold"), paint_tokens.color(SUNSET_ROSE));
         }
         self.play_version(ui, layout);
         let (game_status, game_color) = if self.verify_busy {
-            (lang.tr("Checking", "Проверка"), ACCENT)
+            (lang.tr("Checking", "Проверка"), paint_tokens.color(ACCENT))
         } else if !state.game_found {
             (lang.tr("Not set", "Не задана"), WARNING)
         } else if !state.game_complete {
@@ -176,7 +168,7 @@ impl Launcher {
             }
             Stage::Ready => (lang.tr("Ready", "Готовы"), SUCCESS),
             Stage::BuildingShaders if self.paused() => (lang.tr("Paused", "Пауза"), WARNING),
-            Stage::BuildingShaders => (lang.tr("Building", "Сборка"), ACCENT),
+            Stage::BuildingShaders => (lang.tr("Building", "Сборка"), paint_tokens.color(ACCENT)),
             Stage::ShadersNotBuilt => (lang.tr("Prepare", "Подготовить"), WARNING),
             Stage::GameNotSet => (lang.tr("Waiting", "Ожидание"), TEXT_FAINT),
         };
@@ -221,11 +213,11 @@ impl Launcher {
             let clicked = crate::pad_nav::clicked(ui, &response, enabled);
             let f = Feedback::read(ui, &response, enabled, clicked);
             let r = f.rect(hit);
-            vertical_fill(&p, r, 8., |t| mix(mix(BG_200, SUNSET_PLUM, f.hover * 0.70), BG_100, t));
+            vertical_fill(&p, r, 8., |t| mix(mix(paint_tokens.color(BG_200), paint_tokens.color(SUNSET_PLUM), f.hover * 0.70), paint_tokens.color(BG_100), t));
             p.rect_stroke(
                 r,
                 9,
-                Stroke::new(1_f32, mix(LINE, SUNSET_PEACH, f.hover)),
+                Stroke::new(1_f32, mix(paint_tokens.color(LINE), paint_tokens.color(SUNSET_PEACH), f.hover)),
                 egui::StrokeKind::Inside,
             );
             let tile = Rect::from_center_size(pos2(r.left() + 19., r.center().y), vec2(27., 27.));
@@ -254,7 +246,7 @@ impl Launcher {
                     TEXT_FAINT,
                 );
             }
-            f.finish(&p, r, 8., SUNSET_ROSE);
+            f.finish(&p, r, 8., paint_tokens.color(SUNSET_ROSE));
             if clicked {
                 target = Some(i);
             }
@@ -275,22 +267,22 @@ impl Launcher {
         }
         match target {
             Some(0) if self.game_ok => {
-                self.go(Page::Verify);
+                self.dispatch(crate::providers::commands::Command::Navigate(Page::Verify));
                 if self.verify.is_none() {
-                    self.run_verify();
+                    self.dispatch(crate::providers::commands::Command::VerifyFiles);
                 }
             }
             Some(0) => {
-                self.settings_tab = 0;
-                self.go(Page::Settings);
+                self.dispatch(crate::providers::commands::Command::OpenSettings(0));
             }
-            Some(1) => self.open_engine_picker(),
-            Some(2) => self.go(Page::Setup),
+            Some(1) => self.dispatch(crate::providers::commands::Command::OpenEnginePicker),
+            Some(2) => self.dispatch(crate::providers::commands::Command::Navigate(Page::Setup)),
             _ => {}
         }
     }
 
     fn play_primary_action(&mut self, ui: &mut Ui, layout: PlayLayout, state: SessionReadiness) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let lang = self.config.language;
         let action = state.action();
         let (label, lead, enabled) = match action {
@@ -328,7 +320,7 @@ impl Launcher {
         let primary = layout.primary_rect();
         if enabled {
             ui.painter()
-                .rect_stroke(primary.expand(2.), 11, Stroke::new(1_f32, fade(SUNSET_ROSE, 0.38)), egui::StrokeKind::Inside);
+                .rect_stroke(primary.expand(2.), 11, Stroke::new(1_f32, fade(paint_tokens.color(SUNSET_ROSE), 0.38)), egui::StrokeKind::Inside);
         }
         let kind = if matches!(action, PlayAction::Stop | PlayAction::Stopping) {
             Kind::Secondary
@@ -337,16 +329,17 @@ impl Launcher {
         };
         if home_action(ui, primary, "home-main-action", label, lead, enabled, kind, true) {
             match action {
-                PlayAction::Play => self.start_selected_game(false),
-                PlayAction::SelectFolder => self.pick_folder(),
-                PlayAction::Unavailable => self.open_engine_picker(),
-                PlayAction::Stop => self.stop_run(),
+                PlayAction::Play => self.dispatch(crate::providers::commands::Command::Play { skip_preparation: false }),
+                PlayAction::SelectFolder => self.dispatch(crate::providers::commands::Command::PickGameFolder),
+                PlayAction::Unavailable => self.dispatch(crate::providers::commands::Command::OpenEnginePicker),
+                PlayAction::Stop => self.dispatch(crate::providers::commands::Command::Stop),
                 _ => {}
             }
         }
     }
 
     fn play_preparation_progress(&self, ui: &Ui, layout: PlayLayout, time: f32) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let PlayLayout { x, y, width, .. } = layout;
         let rect = Rect::from_min_size(pos2(x, y + 318.), vec2(width, 4.));
         let active = self
@@ -355,25 +348,21 @@ impl Launcher {
         let id = egui::Id::new("home-preparation-progress");
         if let Some(f) = active {
             if let Some(actual) = f {
-                let fraction = if self.config.reduced_motion || self.paused() {
-                    actual
-                } else {
-                    ui.ctx().animate_value_with_time(id, actual, 0.20)
-                };
+                let fraction=crate::motion::progress(ui.ctx(),id,actual,self.config.reduced_motion||self.paused());
                 progress(ui.painter(), rect, Some(fraction.min(actual)), time);
             } else if self.config.reduced_motion || self.paused() {
-                ui.painter().rect_filled(rect, 2., BG_200);
+                ui.painter().rect_filled(rect, 2., paint_tokens.color(BG_200));
                 ui.painter().rect_filled(
                     Rect::from_center_size(rect.center(), vec2(width * 0.22, 4.)),
                     2.,
-                    ACCENT,
+                    paint_tokens.color(ACCENT),
                 );
             } else {
                 progress(ui.painter(), rect, None, time);
             }
         } else {
             // Reset the animation for a new job, without retaining its old percentage.
-            ui.ctx().animate_value_with_time(id, 0., 0.);
+            crate::motion::progress(ui.ctx(),id,0.,true);
         }
     }
 
@@ -386,26 +375,26 @@ impl Launcher {
         let idle = running.is_none() && !self.engine_selection_locked();
         if home_action(ui, layout.secondary_rect(0), "hdr-folder", catalog::tr("Game folder"),
             Icon::Folder, self.game_ok, Kind::Secondary, false) {
-            saves::open_folder(std::path::Path::new(&self.config.game_path));
+            self.dispatch(crate::providers::commands::Command::OpenGameFolder);
         }
         if home_action(ui, layout.secondary_rect(1), "home-verify", catalog::tr("Verify files"),
             Icon::Check, idle && self.game_ok && !self.verify_busy && !self.folder_busy, Kind::Secondary, false) {
-            self.go(Page::Verify);
-            self.run_verify();
+            self.dispatch(crate::providers::commands::Command::Navigate(Page::Verify));
+            self.dispatch(crate::providers::commands::Command::VerifyFiles);
         }
         if self.play_after_build && !self.prep_skip {
             let enabled = !self.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed));
             if home_action(ui, layout.secondary_rect(2), "hdr-skip", catalog::tr("Skip prep"),
                 Icon::Chevron, enabled, Kind::Secondary, false) {
-                self.skip_prep();
+                self.dispatch(crate::providers::commands::Command::SkipPreparation);
             }
         } else if home_action(ui, layout.secondary_rect(2), "manage-engines", catalog::tr("Engines"),
             Icon::Server, idle, Kind::Secondary, false) {
-            self.open_engine_picker();
+            self.dispatch(crate::providers::commands::Command::OpenEnginePicker);
         }
         if home_action(ui, layout.secondary_rect(3), "session-details", catalog::tr("Session"),
             Icon::Info, true, Kind::Secondary, false) {
-            self.go(Page::Session);
+            self.dispatch(crate::providers::commands::Command::Navigate(Page::Session));
         }
     }
 
@@ -487,14 +476,16 @@ impl Launcher {
     }
 
     fn play_status_panel(&self, ui: &mut Ui, layout: PlayLayout, state: SessionReadiness) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let p = ui.painter().clone();
         let status_panel = layout.status_rect();
-        let (meta, color) = self.play_status_message(state);
-        p.rect_filled(status_panel, RADIUS_MD, fade(BG_100, 0.84));
+        let (meta,color)=self.play_status_message(state);
+        let color=paint_tokens.color(color);
+        p.rect_filled(status_panel, paint_tokens.radius, fade(paint_tokens.color(BG_100), 0.84));
         p.rect_stroke(
             status_panel,
-            RADIUS_MD,
-            Stroke::new(1.0_f32, fade(LINE, 0.85)),
+            paint_tokens.radius,
+            Stroke::new(1.0_f32, fade(paint_tokens.color(LINE), 0.85)),
             egui::StrokeKind::Inside,
         );
         let center = pos2(status_panel.left() + 15., status_panel.top() + 17.);
@@ -525,8 +516,7 @@ impl Launcher {
         let copied = self.copied_at.is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
         let label = if copied { catalog::tr("Copied").to_string() } else { format!("v{VERSION}") };
         if link(ui, pos2(layout.x + layout.width, layout.y + 1.), Align2::RIGHT_TOP, "version", &label) {
-            ui.ctx().copy_text(format!("Sunward PC launcher v{VERSION}"));
-            self.copied_at = Some(Instant::now());
+            self.dispatch(crate::providers::commands::Command::CopyVersion);
         }
     }
 
@@ -534,6 +524,7 @@ impl Launcher {
 
 fn home_action(ui: &mut Ui, rect: Rect, id: &str, label: &str, lead: Icon,
     enabled: bool, kind: Kind, primary: bool) -> bool {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
     let enabled = enabled && ui.is_enabled();
     let response = ui.interact(rect, ui.id().with(id), if enabled { Sense::click() } else { Sense::hover() });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
@@ -546,7 +537,7 @@ fn home_action(ui: &mut Ui, rect: Rect, id: &str, label: &str, lead: Icon,
     if primary {
         let tile = Rect::from_center_size(pos2(draw.left() + 33.,draw.center().y),vec2(44.,44.));
         p.rect_filled(tile, 8, fade(ink, if kind == Kind::Primary { 0.12 } else { 0.08 }));
-        icon(&p, lead, tile.center(), 23., ink);
+        crate::theme::adaptive::dynamic_icon(&p,response.id.with("lead"),lead,tile.center(),23.,ink);
         let left = tile.right() + 16.;
         let trailing = if enabled && kind == Kind::Primary { 48. } else { 16. };
         let available = (draw.right() - trailing - left).max(12.);
@@ -557,7 +548,7 @@ fn home_action(ui: &mut Ui, rect: Rect, id: &str, label: &str, lead: Icon,
             icon(&p, Icon::Chevron, pos2(draw.right() - 26. + feedback.hover * 4.,draw.center().y),16.,ink);
         }
     } else {
-        icon(&p, lead, pos2(draw.center().x, draw.top() + 15. - feedback.hover * 1.5), 17., if enabled { SUNSET_PEACH } else { TEXT_FAINT });
+        crate::theme::adaptive::dynamic_icon(&p,response.id.with("lead"),lead,pos2(draw.center().x,draw.top()+15.-feedback.hover*1.5),17.,if enabled{paint_tokens.primary_mid}else{TEXT_FAINT});
         let f = fit_font(ui, label, font(12.5, "semibold"), draw.width() - 8., 10.);
         shown = fit(ui, label, f.clone(), draw.width() - 8.);
         p.text(pos2(draw.center().x, draw.top() + 35.), Align2::CENTER_CENTER, &shown, f, ink);

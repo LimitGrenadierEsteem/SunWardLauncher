@@ -8,6 +8,8 @@ pub use state::{ resume_step, Config, Launcher, LogKind, Message, Page, RunKind,
 use state::{MAX_LOG, MAX_LOG_BYTES};
 #[path = "launcher_app/navigation.rs"]
 mod navigation;
+#[path = "launcher_app/presentation.rs"]
+mod presentation;
 #[path = "launcher_app/game_files.rs"]
 mod game_files;
 #[path = "launcher_app/play_check.rs"]
@@ -69,6 +71,7 @@ mod native_index;
 mod abi_gate;
 mod window_placement;
 mod ui_profile;
+mod providers;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -98,10 +101,15 @@ impl Launcher {
 
     pub fn save(&self) {
         if ui_profile::enabled() { return; }
-        let _ = config_store::save_config(&config_path(), &self.config);
+        match self.settings_state.commit(self.providers.settings.as_ref(), &self.config) {
+            Ok(Some(change)) => self.providers.web.events.publish(providers::web::events::Event::ConfigChanged(change)),
+            Ok(None) => {}
+            Err(error) => { let _ = self.tx.send(Message::Log(format!("Launcher settings save failed: {error}"), LogKind::Error)); }
+        }
     }
 
     pub fn log(&mut self, text: impl Into<String>, kind: LogKind) {
+        self.ui_state.invalidate_native();
         self.logs.push((text.into(), kind));
         if self.logs.len() > MAX_LOG {
             self.logs.drain(..self.logs.len() - MAX_LOG);
@@ -169,8 +177,8 @@ impl Launcher {
     }
 
     pub fn managed_path(&self) -> PathBuf {
-        self.managed_entry().map(|e| e.path(&engine_manager::root()))
-            .unwrap_or_else(|| engine_manager::root().join("missing-selected-engine"))
+        self.managed_entry().map(|e| e.path(&self.providers.engines.root()))
+            .unwrap_or_else(|| self.providers.engines.root().join("missing-selected-engine"))
     }
 
     pub fn classic_path(&self) -> PathBuf {

@@ -23,10 +23,10 @@ impl Launcher {
                 if searching {
                     progress(p, Rect::from_min_size(pos2(x, y + 22.), vec2(300., 3.)), None, time);
                     if link(ui, pos2(x + 320., y), Align2::LEFT_TOP, "wz-cancel", "cancel") {
-                        self.cancel_search();
+                        self.dispatch(crate::providers::commands::Command::CancelSearch);
                     }
                 } else if link(ui, pos2(x + text_width(ui, &state, font(13., "regular")) + 16., y), Align2::LEFT_TOP, "wz-again", "search again") {
-                    self.start_search();
+                    self.dispatch(crate::providers::commands::Command::StartSearch);
                 }
                 y += 34.;
                 let w = body.width() - 48.;
@@ -40,12 +40,12 @@ impl Launcher {
                     }
                 }
                 if let Some(g) = pick {
-                    self.use_folder(g);
-                    self.run_verify();
+                    self.dispatch(crate::providers::commands::Command::UseFolder(g));
+                    self.dispatch(crate::providers::commands::Command::VerifyFiles);
                 }
                 y += self.wizard.found_games.len().min(3) as f32 * 54. + 6.;
                 if button(ui, Rect::from_min_size(pos2(x, y), vec2(150., 36.)), "wz-pick", "Browse…", Kind::Secondary, !self.folder_busy, Some(Icon::Folder)) {
-                    self.pick_folder();
+                    self.dispatch(crate::providers::commands::Command::PickGameFolder);
                 }
                 y += 48.;
                 if self.game_ok {
@@ -62,15 +62,15 @@ impl Launcher {
                     };
                     layout.line(ui, p, y, &t, c);
                     if self.verify.as_ref().is_some_and(|r| r.problems() > 0) && link(ui, pos2(x, y + 20.), Align2::LEFT_TOP, "wz-details", "show details") {
-                        self.go(Page::Verify);
+                        self.dispatch(crate::providers::commands::Command::Navigate(Page::Verify));
                     }
                 } else if !self.folder_note.0.is_empty() {
                     layout.line(ui, p, y, &self.folder_note.0.clone(), WARNING);
                 }
                 if button(ui, next, "wz-next1", "Next", Kind::Primary, self.game_ok, Some(Icon::Chevron)) {
-                    self.cancel_search();
-                    self.run_setup();
-                    self.wizard.step = 2;
+                    self.dispatch(crate::providers::commands::Command::CancelSearch);
+                    self.dispatch(crate::providers::commands::Command::RunSetup);
+                    self.dispatch(crate::providers::commands::Command::WizardStep(2));
                 }
     }
 }

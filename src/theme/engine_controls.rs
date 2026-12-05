@@ -1,12 +1,12 @@
 //! Scoped Vice City controls for the engine picker. Native egui interaction
 //! (focus, keyboard, clipboard, scrolling and popups) is retained.
 use super::{font, Feedback, Kind};
-use eframe::egui::{self, RichText, Stroke, Ui};
+use eframe::egui::{self, RichText, Ui};
 
 // These aliases intentionally reference the shared shell palette.
 pub use super::{
-    ACCENT as CYAN, ACCENT_END as PINK, ACTIVE_TOP as SELECTED, BG_000 as BG, BG_100 as PANEL,
-    BG_200 as PANEL_2, BG_300 as HOVER, CONTROL as HEIGHT, LINE, RADIUS_MD as RADIUS, TEXT,
+    ACCENT as CYAN, ACCENT_END as PINK, ACTIVE_TOP as SELECTED,
+    BG_200 as PANEL_2, BG_300 as HOVER, CONTROL as HEIGHT, LINE, TEXT,
     TEXT_MUTED as MUTED,
 };
 
@@ -18,22 +18,15 @@ fn visuals() -> egui::Visuals {
 /// the popup contents use the same style explicitly (egui creates a new Area).
 pub fn apply(ui: &mut Ui) {
     let reduced = crate::motion::reduced(ui.ctx());
+    let visuals = crate::providers::theme_provider::visuals_for(ui.ctx());
     let s = ui.style_mut();
-    s.visuals = visuals();
-    s.animation_time = if reduced { 0. } else { 0.12 };
-    s.spacing.interact_size.y = HEIGHT;
-    s.spacing.button_padding = egui::vec2(12., 9.);
-    s.spacing.item_spacing = egui::vec2(8., 8.);
+    s.visuals = visuals;
+    crate::providers::design::apply_common(s, reduced);
     s.spacing.menu_margin = egui::Margin::same(6);
     s.spacing.icon_width = 16.;
     s.spacing.icon_spacing = 8.;
     s.spacing.combo_height = 260.;
-    s.text_styles
-        .insert(egui::TextStyle::Body, font(13., "regular"));
-    s.text_styles
-        .insert(egui::TextStyle::Button, font(13., "semibold"));
-    s.text_styles
-        .insert(egui::TextStyle::Small, font(11.5, "regular"));
+
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,6 +40,7 @@ pub enum Tone {
 /// Retain native egui response, focus, Space/Enter and accessibility while
 /// using the same painter and press/release behavior as the launcher shell.
 pub fn button(ui: &mut Ui, label: &str, tone: Tone, enabled: bool, width: f32) -> egui::Response {
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let width = width.min(ui.available_width()).max(1.);
     ui.add_enabled_ui(enabled, |ui| {
         let (rect, response) =
@@ -69,19 +63,12 @@ pub fn button(ui: &mut Ui, label: &str, tone: Tone, enabled: bool, width: f32) -
             let radius = if matches!(tone, Tone::Tab(_)) {
                 14.
             } else {
-                RADIUS as f32
+                tokens.radius as f32
             };
-            let ink = feedback.action(
-                ui,
-                draw,
-                radius,
-                if primary {
-                    Kind::Primary
-                } else {
-                    Kind::Secondary
-                },
-                tone == Tone::Outline,
-            );
+            let ink=match tone{
+                Tone::Tab(selected)=>feedback.choice(ui,draw,radius,response.id,selected),
+                _=>feedback.action(ui,draw,radius,if primary{Kind::Primary}else{Kind::Secondary},tone==Tone::Outline),
+            };
             let f = super::fit_font(ui, label, font(13., "semibold"), (draw.width() - 18.).max(0.), 10.);
             let label = super::fit(ui, label, f.clone(), (draw.width() - 18.).max(0.));
             ui.painter()
@@ -94,6 +81,7 @@ pub fn button(ui: &mut Ui, label: &str, tone: Tone, enabled: bool, width: f32) -
 }
 
 pub fn input(ui: &mut Ui, id: &str, value: &mut String, hint: &str, width: f32) -> egui::Response {
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let width = width.min(ui.available_width()).max(24.);
     ui.add(
         egui::TextEdit::singleline(value)
@@ -101,7 +89,7 @@ pub fn input(ui: &mut Ui, id: &str, value: &mut String, hint: &str, width: f32) 
             .font(font(13., "regular"))
             .text_color(TEXT)
             .hint_text(RichText::new(hint).color(MUTED))
-            .background_color(PANEL_2)
+            .background_color(tokens.color(PANEL_2))
             .margin(egui::Margin::symmetric(12, 9))
             .vertical_align(egui::Align::Center)
             .desired_width((width - 24.).max(1.))
@@ -129,20 +117,13 @@ pub fn combo<T>(
                 .font(font(13., "semibold")),
         )
         .icon(move |ui, rect, visuals, open, _| {
-            let c = rect.center();
-            let phase = crate::motion::boolean(ui.ctx(), arrow_id, open, 0.12);
-            let sign = 1. - 2. * phase;
-            ui.painter().add(egui::Shape::line(
-                vec![
-                    c + egui::vec2(-4.5, -2.5 * sign),
-                    c + egui::vec2(0., 2. * sign),
-                    c + egui::vec2(4.5, -2.5 * sign),
-                ],
-                Stroke::new(1.6_f32, visuals.fg_stroke.color),
-            ));
+            let phase=super::adaptive::dropdown_phase(ui.ctx(),arrow_id,open);
+            super::adaptive::dropdown_arrow(ui.painter(),rect.center(),phase,visuals.fg_stroke.color);
         })
         .show_ui(ui, |ui| {
             apply(ui);
+            let phase=super::adaptive::dropdown_phase(ui.ctx(),arrow_id,true);
+            ui.set_opacity(crate::motion::opacity(phase));
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             contents(ui)
         })
@@ -155,7 +136,7 @@ pub fn option(ui: &mut Ui, selected: bool, label: &str) -> egui::Response {
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, label));
     let feedback = Feedback::read(ui, &response, enabled, clicked);
     if ui.is_rect_visible(rect) {
-        super::paint_menu_choice(ui, ui.painter(), feedback.rect(rect), feedback, label, selected);
+        super::paint_menu_choice(ui,ui.painter(),feedback.rect(rect),feedback,response.id,label,selected);
     }
     if clicked { ui.memory_mut(|m| m.close_popup()); }
     if enabled { super::hand(ui, &response); }
@@ -163,10 +144,11 @@ pub fn option(ui: &mut Ui, selected: bool, label: &str) -> egui::Response {
 }
 
 pub fn section(ui: &mut Ui, label: &str) {
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     ui.label(
         RichText::new(label)
             .font(font(11.5, "semibold"))
-            .color(CYAN),
+            .color(tokens.color(CYAN)),
     );
 }
 
@@ -185,7 +167,7 @@ mod tests {
     fn palette_is_dark_and_complete() {
         let v = visuals();
         assert!(v.dark_mode);
-        assert_eq!(v.window_fill, PANEL);
+        assert_eq!(v.window_fill, crate::providers::design::BG_100);
         assert_eq!(v.extreme_bg_color, PANEL_2);
         for w in [
             v.widgets.inactive,
@@ -193,7 +175,7 @@ mod tests {
             v.widgets.active,
             v.widgets.open,
         ] {
-            assert_eq!(w.corner_radius, RADIUS.into());
+            assert_eq!(w.corner_radius, crate::providers::design::RADIUS_MD.into());
             assert!(w.bg_fill.r() < 40 && w.bg_fill.g() < 70);
             assert_eq!(w.fg_stroke.color, TEXT);
         }

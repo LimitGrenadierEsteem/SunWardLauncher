@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "featured_news": "geometry",
+  "news": [
+    {
+      "id": "menus",
+      "kind": "MILESTONE",
+      "status": "DONE",
+      "title": "Menus and loading screens render",
+      "summary": "The title artwork, first-boot setup, legal notices and loading screens draw natively at a locked 30 fps."
+    },
+    {
+      "id": "open-world",
+      "kind": "MILESTONE",
+      "status": "DONE",
+      "title": "Open world loads",
+      "summary": "With the Series S memory profile the game enters the open world and its frame graph runs, about 190 render targets per frame."
+    },
+    {
+      "id": "geometry",
+      "kind": "MILESTONE",
+      "status": "DONE",
+      "title": "First world geometry captured",
+      "summary": "One of the game's own render passes draws the ground in true 3D perspective on an NVIDIA GPU."
+    },
+    {
+      "id": "shader-precompile",
+      "kind": "TOOLING",
+      "status": "NEW",
+      "title": "Shader precompile resumes",
+      "summary": "The shader and pipeline cache is built once, in the background of your own time, and picks up where it stopped."
+    },
+    {
+      "id": "launcher",
+      "kind": "TOOLING",
+      "status": "NEW",
+      "title": "One-file launcher",
+      "summary": "The runtime ships inside this launcher. Pick your game folder and press Play."
+    },
+    {
+      "id": "geometry-next",
+      "kind": "NEXT",
+      "status": "IN PROGRESS",
+      "title": "Geometry passes feed the final image",
+      "summary": "Wave64 mesh shaders are the remaining wall. Translating them is the next big step."
+    }
+  ],
+  "links": [
+    {
+      "id": "repository",
+      "kind": "repository",
+      "title": "GitHub repository",
+      "description": "Sunward PC: source and issues",
+      "url": "https://github.com/LesterCorvus/SunWard"
+    },
+    {
+      "id": "community",
+      "kind": "community",
+      "title": "Join our Discord server",
+      "description": "Sunward community, announcements and support",
+      "url": "https://discord.gg/wx8dQ3KsrZ"
+    }
+  ]
+}

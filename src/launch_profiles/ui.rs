@@ -1,16 +1,19 @@
 use super::*;
 
-pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bool {
+pub fn ui(
+    model:std::sync::Arc<crate::providers::view_model::EditorViewModel>,
+    ui:&mut eframe::egui::Ui,busy:bool,
+    mut submit:impl FnMut(crate::providers::bindings::Edit)->Result<crate::providers::bindings::Effect,String>,
+)->bool {
     use eframe::egui;
-    let lang = me.config.language;
+    let lang = model.language;
     let tr = |en, ru| lang.tr(en, ru);
     let id = ui.id().with("launch-profile-editor");
     let mut editor = ui.ctx().data_mut(|data| data.get_temp::<Editor>(id).unwrap_or_default());
+    use crate::providers::bindings::Edit;
     let mut dirty = false;
 
-    egui::CollapsingHeader::new(tr("Performance profiles", "Профили производительности"))
-        .id_salt("performance-profiles")
-        .show(ui, |ui| {
+    crate::theme::vice_section(ui,"performance-profiles",tr("Performance profiles", "Профили производительности"),"",false,false,true,|ui| {
             ui.label(tr(
                 "Profiles store the base preset and advanced overrides, not game paths or display settings.",
                 "Профили сохраняют базовый пресет и расширенные параметры, но не пути игры и настройки экрана.",
@@ -21,12 +24,9 @@ pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bo
                         .hint_text(tr("Profile name", "Имя профиля"))
                         .char_limit(64));
                     if ui.button(tr("Save current", "Сохранить текущий")).clicked() {
-                        match Profile::new(&editor.name, &me.config.preset, &me.config.advanced_launch)
-                            .and_then(|profile| insert(&mut me.config.launch_profiles, profile))
-                        {
-                            Ok(()) => {
-                                editor.selected.clone_from(&editor.name);
-                                editor.selected = editor.selected.trim().to_owned();
+                        match submit(Edit::SaveProfile(editor.name.clone())) {
+                            Ok(effect) => {
+                                editor.selected=effect.profile_name.unwrap_or_default();
                                 editor.status = tr("Profile saved", "Профиль сохранён").into();
                                 editor.error = false;
                                 dirty = true;
@@ -46,7 +46,7 @@ pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bo
                         &editor.selected
                     })
                     .show_ui(ui, |ui| {
-                        for name in me.config.launch_profiles.keys() {
+                        for name in model.profiles.keys() {
                             if ui.selectable_label(editor.selected == *name, name.as_str()).clicked() {
                                 editor.selected.clone_from(name);
                             }
@@ -55,7 +55,7 @@ pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bo
 
                 let mut apply_requested = false;
                 let mut delete_requested = false;
-                if let Some(profile) = me.config.launch_profiles.get(&editor.selected) {
+                if let Some(profile) = model.profiles.get(&editor.selected) {
                     ui.label(format!(
                         "{}: {} · {} {}",
                         tr("Preset", "Пресет"),
@@ -90,9 +90,9 @@ pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bo
 
                 // Mutate the config only after the immutable profile borrow has ended.
                 if apply_requested {
-                    if let Some(profile) = me.config.launch_profiles.get(&editor.selected) {
-                        match profile.apply_to(&mut me.config.preset, &mut me.config.advanced_launch) {
-                            Ok(()) => {
+                    if model.profiles.contains_key(&editor.selected) {
+                        match submit(Edit::ApplyProfile(editor.selected.clone())) {
+                            Ok(_) => {
                                 editor.status = tr("Applied for next launch", "Применено для следующего запуска").into();
                                 editor.error = false;
                                 dirty = true;
@@ -105,7 +105,7 @@ pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bo
                     }
                 }
                 if delete_requested {
-                    if remove(&mut me.config.launch_profiles, &editor.selected) {
+                    if submit(Edit::DeleteProfile(editor.selected.clone())).is_ok_and(|e|e.changed) {
                         editor.selected.clear();
                         dirty = true;
                         editor.status = tr("Saved profile removed", "Сохранённый профиль удалён").into();
@@ -123,9 +123,9 @@ pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bo
                         .desired_width(f32::INFINITY)
                         .char_limit(MAX_BYTES));
                     if ui.button(tr("Import profile", "Импортировать профиль")).clicked() {
-                        match import_json(&mut me.config.launch_profiles, &editor.json) {
-                            Ok(name) => {
-                                editor.selected = name;
+                        match submit(Edit::ImportProfile(editor.json.clone())) {
+                            Ok(effect) => {
+                                editor.selected = effect.profile_name.unwrap_or_default();
                                 dirty = true;
                                 editor.error = false;
                                 editor.status = tr("Profile imported", "Профиль импортирован").into();
@@ -147,19 +147,19 @@ pub fn ui(me: &mut crate::Launcher, ui: &mut eframe::egui::Ui, busy: bool) -> bo
                         &editor.compare
                     })
                     .show_ui(ui, |ui| {
-                        for name in me.config.launch_profiles.keys() {
+                        for name in model.profiles.keys() {
                             if ui.selectable_label(editor.compare == *name, name.as_str()).clicked() {
                                 editor.compare.clone_from(name);
                             }
                         }
                     });
-                if let Some(profile_b) = me.config.launch_profiles.get(&editor.compare) {
+                if let Some(profile_b) = model.profiles.get(&editor.compare) {
                     ui.label(format!(
                         "A: {} / B: {}",
-                        lang.preset_name(&me.config.preset),
+                        lang.preset_name(&model.preset),
                         lang.preset_name(&profile_b.preset),
                     ));
-                    let differences = differences_between(&me.config.advanced_launch, &profile_b.overrides);
+                    let differences = differences_between(&model.overrides, &profile_b.overrides);
                     if differences.is_empty() {
                         ui.label(tr("Explicit overrides are identical", "Явные переопределения совпадают"));
                     }

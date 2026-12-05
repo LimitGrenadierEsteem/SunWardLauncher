@@ -3,7 +3,8 @@ use super::*;
 impl Launcher {
     // ------------------------------------------------------------------ verify
 
-    pub(crate) fn verify_page(&mut self, ui: &mut Ui, area: Rect) {
+    pub(crate) fn files_toolbar(&mut self,ui:&mut Ui,area:Rect)->f32 {
+        let model = self.ui_snapshot().files.clone();
         let p = ui.painter().clone();
         let top = area.top();
         caption(
@@ -12,12 +13,12 @@ impl Launcher {
             Align2::LEFT_TOP,
             "Game folder",
         );
-        let folder = if self.game_ok {
+        let folder = if model.game_found {
             self.config.game_path.clone()
         } else {
             crate::i18n::catalog::message("game.no_folder", &[("file", GAME_EXE)])
         };
-        let actions_width = if self.config.wizard_done { 300. } else { 470. };
+        let actions_width = if model.wizard_done { 300. } else { 470. };
         p.text(
             pos2(area.min.x, top + 22.),
             Align2::LEFT_TOP,
@@ -30,23 +31,23 @@ impl Launcher {
             font(13., "regular"),
             TEXT_MUTED,
         );
-        let label = if self.verify_busy {
+        let label = if model.verifying {
             "Checking…"
-        } else if self.verify.is_some() {
+        } else if model.has_report {
             "Verify again"
         } else {
             "Verify"
         };
-        if button(
+        if crate::providers::components::ComponentRegistry::action(
             ui,
             Rect::from_min_size(pos2(area.max.x - 150., top), vec2(150., CONTROL)),
             "vf-run",
             label,
             Kind::Primary,
-            self.game_ok && !self.game_folder_locked() && !self.folder_busy,
+            model.can_verify,
             Some(Icon::Refresh),
         ) {
-            self.run_verify();
+            self.dispatch(crate::providers::commands::Command::VerifyFiles);
         }
         if button(
             ui,
@@ -54,12 +55,12 @@ impl Launcher {
             "vf-pick",
             "Change folder",
             Kind::Secondary,
-            !self.folder_busy && !self.game_folder_locked(),
+            model.can_pick,
             Some(Icon::Folder),
         ) {
-            self.pick_folder();
+            self.dispatch(crate::providers::commands::Command::PickGameFolder);
         }
-        if !self.config.wizard_done
+        if !model.wizard_done
             && button(
                 ui,
                 Rect::from_min_size(pos2(area.max.x - 470., top), vec2(160., CONTROL)),
@@ -70,9 +71,14 @@ impl Launcher {
                 Some(Icon::Chevron),
             )
         {
-            self.go(Page::Welcome);
+            self.dispatch(crate::providers::commands::Command::Navigate(Page::Welcome));
         }
-        let body = Rect::from_min_max(pos2(area.min.x, top + 52.), area.max);
+        top+52.
+    }
+    pub(crate) fn files_report(&mut self,ui:&mut Ui,area:Rect)->f32{
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
+        let p=ui.painter().clone();
+        let body=area;
         let Some(rep) = self.verify.clone() else {
             let msg = if self.verify_busy {
                 "Reading the folder (sizes and links only)…"
@@ -84,7 +90,7 @@ impl Launcher {
                 p.layout(msg.into(), font(13., "regular"), TEXT_FAINT, area.width()),
                 TEXT_FAINT,
             );
-            return;
+            return area.bottom();
         };
         self.scrolled(ui, body, "vf-scroll", |_me, ui, w| {
             let p = ui.painter().clone();
@@ -154,7 +160,7 @@ impl Launcher {
                     if f.level == Level::Bad {
                         fade(DANGER, 0.7)
                     } else {
-                        LINE
+                        paint_tokens.color(LINE)
                     },
                 );
                 icon_tile(
@@ -242,6 +248,7 @@ impl Launcher {
                 }
             }
         });
+        area.bottom()
     }
 }
 

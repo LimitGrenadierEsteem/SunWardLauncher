@@ -224,6 +224,7 @@ pub(super) fn engine_card(
     ready: bool,
     selected: bool,
 ) -> bool {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
     let enabled = ready && ui.is_enabled();
     let (_, rect) = ui.allocate_space(egui::vec2(ui.available_width(), 68.));
     let response = ui
@@ -243,43 +244,43 @@ pub(super) fn engine_card(
     let rect = feedback.rect(rect);
     let fill = crate::theme::mix(
         if selected {
-            gta::SELECTED
+            paint_tokens.color(gta::SELECTED)
         } else {
-            gta::PANEL_2
+            paint_tokens.color(gta::PANEL_2)
         },
         gta::HOVER,
         feedback.hover * 0.65,
     );
-    p.rect_filled(rect, gta::RADIUS, fill);
+    p.rect_filled(rect, paint_tokens.radius, fill);
     p.rect_stroke(
         rect,
-        gta::RADIUS,
+        paint_tokens.radius,
         egui::Stroke::new(
-            1.,
+            1.0_f32,
             crate::theme::mix(
-                gta::LINE,
-                gta::CYAN,
+                paint_tokens.color(gta::LINE),
+                paint_tokens.color(gta::CYAN),
                 if selected { 1. } else { feedback.hover },
             ),
         ),
         egui::StrokeKind::Inside,
     );
-    feedback.finish(p, rect, gta::RADIUS as f32, gta::CYAN);
+    feedback.finish(p, rect, paint_tokens.radius as f32, paint_tokens.color(gta::CYAN));
     if selected {
         p.rect_filled(
             egui::Rect::from_min_size(rect.min + egui::vec2(0., 12.), egui::vec2(3., 44.)),
             2.,
-            gta::CYAN,
+            paint_tokens.color(gta::CYAN),
         );
     }
     let center = rect.min + egui::vec2(25., 34.);
     p.circle_stroke(
         center,
         8.,
-        egui::Stroke::new(1.5, if selected { gta::CYAN } else { gta::MUTED }),
+        egui::Stroke::new(1.5f32, if selected { paint_tokens.color(gta::CYAN) } else { gta::MUTED }),
     );
     if selected {
-        p.circle_filled(center, 4., gta::CYAN);
+        p.circle_filled(center, 4., paint_tokens.color(gta::CYAN));
     }
     let status_font = font(11., "semibold");
     let status = crate::theme::fit(ui, status, status_font.clone(), rect.width() * 0.43);

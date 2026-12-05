@@ -28,7 +28,7 @@ impl Launcher {
         // while the player is choosing an already installed local engine.
     }
 
-    fn request_metadata(&mut self, repos: Vec<String>) {
+    pub(crate) fn request_metadata(&mut self, repos: Vec<String>) {
         if self.engine_picker.pending != 0 {
             return;
         }
@@ -36,15 +36,17 @@ impl Launcher {
         // Keep the worker count bounded, avoiding a burst of GitHub API calls.
         let tx = self.tx.clone();
         let queue = std::sync::Arc::new(std::sync::Mutex::new(repos.into_iter()));
+        let services = self.providers.engines.clone();
         for _ in 0..3 {
             let tx = tx.clone();
             let queue = queue.clone();
+            let services = services.clone();
             std::thread::spawn(move || loop {
                 let repo = queue.lock().ok().and_then(|mut q| q.next());
                 let Some(repo) = repo else {
                     break;
                 };
-                let result = registry::fetch(&repo);
+                let result = services.fetch(&repo);
                 if tx.send(Message::EngineMetadata(repo, result)).is_err() {
                     break;
                 }
@@ -52,7 +54,7 @@ impl Launcher {
         }
     }
 
-    fn install_engine(&mut self, asset: manager::Asset, hash: String) {
+    pub(crate) fn install_engine(&mut self, asset: manager::Asset, hash: String) {
         if self.engine_selection_locked() {
             return;
         }
@@ -60,9 +62,9 @@ impl Launcher {
         self.engine_picker.download_bytes = None;
         self.engine_picker.note = format!("Checking checksum and downloading {}…", asset.name);
         let tx = self.tx.clone();
-        let root = manager::root();
+        let services = self.providers.engines.clone();
         std::thread::spawn(move || {
-            let result = manager::install(&root, &asset, &hash, |got, total| {
+            let result = services.install(&asset, &hash, &|got, total| {
                 let _ = tx.send(Message::EngineDownload(got, total));
             });
             let _ = tx.send(Message::EngineInstalled(result));
@@ -70,6 +72,7 @@ impl Launcher {
     }
 
     pub fn engine_picker_modal(&mut self, ctx: &egui::Context) {
+        let paint_tokens=crate::providers::theme_provider::palette(ctx);
         if !self.engine_picker.open {
             return;
         }
@@ -80,28 +83,18 @@ impl Launcher {
         let screen = ctx.screen_rect();
         let width = (screen.width() - 72.).clamp(280., 760.);
         let max_inner = (screen.height() - 64.).max(180.);
-        let frame = egui::Frame::new()
-            .fill(gta::PANEL)
-            .stroke(egui::Stroke::new(1., gta::LINE))
-            .corner_radius(16)
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 8],
-                blur: 24,
-                spread: 0,
-                color: egui::Color32::from_black_alpha(120),
-            })
-            .inner_margin(16);
-        let response = egui::Modal::new(egui::Id::new("engine-picker"))
-            .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(170))
-            .show(ctx, |ui| {
-                gta::apply(ui);
+        let modal_id=egui::Id::new(crate::providers::modals::spec(crate::providers::modals::ModalId::Engines).key);
+        let chrome=crate::theme::adaptive::ModalChrome::new(ctx,modal_id);
+        let response=egui::Modal::new(modal_id)
+            .frame(chrome.frame(ctx)).backdrop_color(chrome.scrim())
+            .show(ctx,|ui|{
+                chrome.apply(ui);
                 ui.set_width(width);
                 let top = ui.next_widget_position().y;
                 ui.label(
                     RichText::new("SUNWARD   /   ENGINE SELECT")
                         .font(font(11., "semibold"))
-                        .color(gta::PINK),
+                        .color(paint_tokens.color(gta::PINK)),
                 );
                 ui.label(
                     RichText::new(lang.tr("Manage engines", "Управление движками"))
@@ -115,6 +108,7 @@ impl Launcher {
                         "Выберите, найдите или установите сборку.",
                     ),
                 );
+                chrome.rule(ui,width);
                 ui.horizontal(|ui| {
                     let tab_width = (ui.available_width() - 2. * ui.spacing().item_spacing.x) / 3.;
                     for (id, label) in [
@@ -157,6 +151,9 @@ impl Launcher {
                 };
                 let height =
                     (max_inner - used - reserve - notice - progress_height).clamp(80., 440.);
+                let tab_phase=crate::motion::tab_phase(ui.ctx(),modal_id.with("tab"),self.engine_picker.tab as usize);
+                ui.scope(|ui|{
+                ui.set_opacity(crate::motion::opacity(tab_phase));
                 if self.engine_picker.tab == Tab::Discover {
                     ui.add_enabled_ui(idle, |ui| {
                         self.draw_engine_registry(ui, &mut actions, height)
@@ -176,10 +173,14 @@ impl Launcher {
                             });
                         });
                 }
+                });
                 if !self.engine_picker.note.is_empty() || self.engine_picker.installing {
                     ui.horizontal(|ui| {
                         if self.engine_picker.installing {
-                            ui.spinner();
+                            if crate::motion::reduced(ui.ctx()){
+                                let (rect,_)=ui.allocate_exact_size(egui::vec2(18.,18.),egui::Sense::hover());
+                                crate::theme::icon(ui.painter(),crate::theme::Icon::Refresh,rect.center(),14.,paint_tokens.accent);
+                            }else{ui.spinner();}
                         }
                         ui.add(
                             egui::Label::new(
@@ -198,7 +199,7 @@ impl Launcher {
                         egui::ProgressBar::new(fraction)
                             .desired_width(ui.available_width())
                             .desired_height(14.)
-                            .fill(gta::CYAN)
+                            .fill(paint_tokens.color(gta::CYAN))
                             .show_percentage(),
                     );
                 }
@@ -218,32 +219,32 @@ impl Launcher {
                 .engine_sources
                 .retain(|s| !s.eq_ignore_ascii_case(&repo));
             self.engine_picker.forget_repo(&repo);
-            self.save();
+            self.dispatch(crate::providers::commands::Command::CommitSettings);
         }
         if self.engine_picker.pending == 0 {
             if let Some(repo) = actions.load {
-                self.request_metadata(vec![repo]);
+                self.dispatch(crate::providers::commands::Command::RequestEngineMetadata(vec![repo]));
             } else if actions.load_all
                 || (self.engine_picker.tab == Tab::Discover && !self.engine_picker.catalog_started)
             {
                 self.engine_picker.catalog_started = true;
-                self.request_metadata(self.engine_picker.scan_sources(&self.config.engine_sources));
+                self.dispatch(crate::providers::commands::Command::RequestEngineMetadata(self.engine_picker.scan_sources(&self.config.engine_sources)));
             }
         }
         if let Some((asset, hash)) = actions.install {
-            self.install_engine(asset, hash);
+            self.dispatch_engine_install(asset, hash);
         }
         if actions.browse_local {
             self.engine_picker.open = false;
             self.settings_tab = 4;
-            self.go(crate::Page::Settings);
-            self.pick_local_exe();
+            self.dispatch(crate::providers::commands::Command::Navigate(crate::Page::Settings));
+            self.dispatch(crate::providers::commands::Command::PickLocalExecutable);
         }
-        if actions.confirm && self.apply_choice(&next) {
-            self.engine_picker.open = false;
-        } else if (actions.close || response.should_close()) && !self.engine_picker.installing {
-            self.engine_picker.open = false;
-            self.prep_skip = false;
+        if actions.confirm {
+            self.dispatch(crate::providers::commands::Command::ConfirmEngine(next));
+        }
+        if self.engine_picker.open && (actions.close || response.should_close()) {
+            self.dispatch(crate::providers::commands::Command::CloseEnginePicker);
         }
     }
 

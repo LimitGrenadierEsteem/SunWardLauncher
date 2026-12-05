@@ -10,10 +10,10 @@ impl Launcher {
                 let r = text_field(ui, Rect::from_min_size(pos2(x, y + 26.), vec2(320., 48.)), "wz-name", &mut self.name_edit, "Player name", None, true);
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if button(ui, next, "wz-next0", "Next", Kind::Primary, true, Some(Icon::Chevron)) || enter {
-                    self.set_player_name();
-                    self.wizard.step = 1;
+                    self.dispatch(crate::providers::commands::Command::SetPlayerName);
+                    self.dispatch(crate::providers::commands::Command::WizardStep(1));
                     if !self.game_ok && self.wizard.search_end.is_none() {
-                        self.start_search();
+                        self.dispatch(crate::providers::commands::Command::StartSearch);
                     }
                 }
     }

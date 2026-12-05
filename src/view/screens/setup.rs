@@ -2,6 +2,7 @@
 use crate::flow;
 use crate::theme::*;
 use crate::view::status::SessionReadiness;
+use crate::providers::view_model::{PrepAction, SetupMode};
 use crate::{Launcher, Page, RunKind};
 use eframe::egui::{self, pos2, vec2, Align2, Rect, Stroke, Ui};
 
@@ -52,58 +53,17 @@ impl Launcher {
     }
 }
 
-/// Compact preparation centre. Each operation has one explicit action; the
-/// current engine is never replaced implicitly and completed telemetry is not
-/// mistaken for progress belonging to a newly selected engine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SetupMode {
-    Folder,
-    Files,
-    Engine,
-    Busy,
-    Required,
-    Ready,
-    Preparing,
-    Paused,
-    Stopping,
-    Session,
-}
-
-impl SessionReadiness {
-    fn mode(self) -> SetupMode {
-        if self.running == Some(RunKind::Precompile) {
-            if self.stopping {
-                SetupMode::Stopping
-            } else if self.paused {
-                SetupMode::Paused
-            } else {
-                SetupMode::Preparing
-            }
-        } else if self.running.is_some() {
-            SetupMode::Session
-        } else if self.busy {
-            SetupMode::Busy
-        } else if !self.game_found {
-            SetupMode::Folder
-        } else if !self.engine_ready {
-            SetupMode::Engine
-        } else if !self.game_complete {
-            SetupMode::Files
-        } else if self.shaders_ready {
-            SetupMode::Ready
-        } else {
-            SetupMode::Required
-        }
-    }
-}
-
 struct SetupLayout {
+    #[cfg(test)]
     banner: Rect,
+    #[cfg(test)]
     cards: [Rect; 3],
+    #[cfg(test)]
     panel: Rect,
 }
 
 impl SetupLayout {
+    #[cfg(test)]
     fn new(area: Rect) -> Self {
         let banner =
             Rect::from_min_size(pos2(area.left(), area.top() + 62.), vec2(area.width(), 48.));
@@ -125,9 +85,11 @@ impl SetupLayout {
         }
     }
 
-    fn action_rects(&self, count: usize) -> Vec<Rect> {
-        let p = self.panel.shrink(12.);
-        let y = self.panel.bottom() - CONTROL - 10.;
+    #[cfg(test)]
+    fn action_rects(&self,count:usize)->Vec<Rect>{Self::panel_actions(self.panel,count)}
+    fn panel_actions(panel:Rect,count:usize)->Vec<Rect>{
+        let p = panel.shrink(12.);
+        let y = panel.bottom() - CONTROL - 10.;
         let gap = 8.;
         let total = p.width() - (count.saturating_sub(1)) as f32 * gap;
         let primary = if count > 3 {
@@ -152,47 +114,6 @@ impl SetupLayout {
                 r
             })
             .collect()
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PrepAction {
-    Pick,
-    Verify,
-    Engines,
-    Prepare,
-    Play,
-    Rebuild,
-    Pause,
-    Resume,
-    Stop,
-    Skip,
-    Session,
-    Logs,
-    Wait,
-}
-
-impl SetupMode {
-    fn actions(self, auto_play: bool) -> Vec<PrepAction> {
-        use PrepAction::*;
-        let mut actions = match self {
-            Self::Folder => vec![Pick],
-            Self::Files => vec![Play, Verify],
-            Self::Engine => vec![Engines],
-            Self::Busy | Self::Stopping => vec![Wait],
-            Self::Required => vec![Prepare, Play],
-            Self::Ready => vec![Play, Rebuild],
-            Self::Preparing | Self::Paused => {
-                let mut a = vec![if self == Self::Paused { Resume } else { Pause }, Stop];
-                if auto_play {
-                    a.push(Skip);
-                }
-                a
-            }
-            Self::Session => vec![Session],
-        };
-        actions.push(Logs);
-        actions
     }
 }
 
@@ -229,19 +150,26 @@ impl Launcher {
         } else {
             4
         };
-        self.go(Page::Welcome);
+        self.dispatch(crate::providers::commands::Command::Navigate(Page::Welcome));
     }
 
-    pub(in crate::view) fn setup_page(&mut self, ui: &mut Ui, area: Rect, time: f32) {
+    pub(in crate::view) fn setup_block(&mut self,block:crate::providers::presentation::BlockId,ui:&mut Ui,area:Rect,time:f32)->f32{
+        use crate::providers::presentation::BlockId::*;
+        match block{
+            SetupBanner=>{self.setup_banner(ui,Rect::from_min_size(area.min,vec2(area.width(),48.)));area.top()+48.}
+            SetupCards=>{self.setup_cards(ui,Rect::from_min_size(area.min,vec2(area.width(),104.)));area.top()+104.}
+            SetupPreparation=>{self.setup_preparation(ui,Rect::from_min_size(area.min,vec2(area.width(),244.)),time);area.top()+244.}
+            _=>unreachable!()
+        }
+    }
+    fn setup_banner(&mut self,ui:&mut Ui,area:Rect){
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         use crate::i18n::catalog::tr;
-        let state = SessionReadiness::capture(self);
-        let mode = state.mode();
-        let layout = SetupLayout::new(area);
-        let p = ui.painter().clone();
-
+        let state=self.session_view_model();
+        let p=ui.painter().clone();
         // Editorial, Vice City-inspired heading and three independent checks.
-        let banner = layout.banner;
-        p.rect_filled(banner, 10, fade(BG_000, 0.64));
+        let banner=area;
+        p.rect_filled(banner, 10, fade(paint_tokens.color(BG_000), 0.64));
         sunset_rule(
             &p,
             Rect::from_min_size(banner.min + vec2(12., 10.), vec2(36., 3.)),
@@ -252,7 +180,7 @@ impl Launcher {
             Align2::LEFT_TOP,
             tr("SESSION PREPARATION"),
             font(11., "semibold"),
-            ACCENT,
+            paint_tokens.color(ACCENT),
         );
         let ready = [state.game_complete, state.engine_ready, state.shaders_ready]
             .into_iter()
@@ -291,9 +219,9 @@ impl Launcher {
             state.idle() && state.game_complete && state.engine_ready,
             Some(Icon::Refresh),
         ) {
-            self.run_setup();
-            self.wizard.step = 2;
-            self.go(Page::Welcome);
+            self.dispatch(crate::providers::commands::Command::RunSetup);
+            self.dispatch(crate::providers::commands::Command::WizardStep(2));
+            self.dispatch(crate::providers::commands::Command::Navigate(Page::Welcome));
         }
         if button(
             ui,
@@ -307,6 +235,12 @@ impl Launcher {
             self.open_setup_guide(state);
         }
 
+    }
+    fn setup_cards(&mut self,ui:&mut Ui,area:Rect){
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
+        use crate::i18n::catalog::tr;
+        let state=self.session_view_model();
+        let p=ui.painter().clone();
         let game_detail = if state.game_found {
             self.config.game_path.clone()
         } else {
@@ -346,17 +280,18 @@ impl Launcher {
                 Icon::User,
                 "Player name",
                 player_detail,
-                ACCENT,
+                paint_tokens.color(ACCENT),
                 "Change name",
             ),
         ];
         for (i, (lead, title, detail, color, action)) in cards.iter().enumerate() {
-            let rect = layout.cards[i];
-            p.rect_filled(rect, 10, fade(BG_100, 0.88));
+            let w=(area.width()-16.)/3.;
+            let rect=Rect::from_min_size(pos2(area.left()+i as f32*(w+8.),area.top()),vec2(w,104.));
+            p.rect_filled(rect, 10, fade(paint_tokens.color(BG_100), 0.88));
             p.rect_stroke(
                 rect,
                 10,
-                Stroke::new(1., fade(LINE, 0.85)),
+                Stroke::new(1.0_f32, fade(paint_tokens.color(LINE), 0.85)),
                 egui::StrokeKind::Inside,
             );
             icon(&p, *lead, rect.min + vec2(18., 18.), 17., *color);
@@ -395,39 +330,46 @@ impl Launcher {
             ) {
                 match i {
                     0 if self.game_ok => {
-                        self.go(Page::Verify);
-                        self.run_verify();
+                        self.dispatch(crate::providers::commands::Command::Navigate(Page::Verify));
+                        self.dispatch(crate::providers::commands::Command::VerifyFiles);
                     }
-                    0 => self.pick_folder(),
-                    1 => self.open_engine_picker(),
+                    0 => self.dispatch(crate::providers::commands::Command::PickGameFolder),
+                    1 => self.dispatch(crate::providers::commands::Command::OpenEnginePicker),
                     _ => {
                         self.wizard.step = 0;
-                        self.go(Page::Welcome);
+                        self.dispatch(crate::providers::commands::Command::Navigate(Page::Welcome));
                     }
                 }
             }
         }
 
-        let r = layout.panel;
+    }
+    fn setup_preparation(&mut self,ui:&mut Ui,area:Rect,time:f32){
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
+        use crate::i18n::catalog::tr;
+        let state=self.session_view_model();
+        let p=ui.painter().clone();
+        let r=area;
+        let mode=state.mode();
         vertical_fill(&p, r, 12., |v| {
-            mix(fade(BG_200, 0.91), fade(BG_000, 0.94), v)
+            mix(fade(paint_tokens.color(BG_200), 0.91), fade(paint_tokens.color(BG_000), 0.94), v)
         });
         p.rect_stroke(
             r,
             12,
-            Stroke::new(1., fade(LINE_HOVER, 0.65)),
+            Stroke::new(1.0_f32, fade(paint_tokens.color(LINE_HOVER), 0.65)),
             egui::StrokeKind::Inside,
         );
         let (heading, color) = match mode {
             SetupMode::Ready => ("Shaders ready", SUCCESS),
             SetupMode::Required => ("Prepare the shaders", WARNING),
-            SetupMode::Preparing => ("Building shaders", ACCENT),
+            SetupMode::Preparing => ("Building shaders", paint_tokens.color(ACCENT)),
             SetupMode::Paused => ("Preparation paused", WARNING),
             SetupMode::Stopping => ("Stopping preparation", WARNING),
             SetupMode::Folder | SetupMode::Files => ("Waiting for game files", WARNING),
             SetupMode::Engine => ("Waiting for an engine", WARNING),
-            SetupMode::Busy => ("Another operation is running", ACCENT),
-            SetupMode::Session => ("Session active", ACCENT),
+            SetupMode::Busy => ("Another operation is running", paint_tokens.color(ACCENT)),
+            SetupMode::Session => ("Session active", paint_tokens.color(ACCENT)),
         };
         icon(&p, Icon::Download, r.min + vec2(24., 24.), 20., color);
         p.text(
@@ -538,7 +480,7 @@ impl Launcher {
         for (i, (title, value)) in facts.iter().enumerate() {
             let box_rect =
                 Rect::from_min_size(r.min + vec2(14. + i as f32 * (w + 7.), 88.), vec2(w, 52.));
-            p.rect_filled(box_rect, 8, fade(BG_000, 0.55));
+            p.rect_filled(box_rect, 8, fade(paint_tokens.color(BG_000), 0.55));
             caption(&p, box_rect.min + vec2(9., 7.), Align2::LEFT_TOP, title);
             p.text(
                 box_rect.min + vec2(9., 27.),
@@ -575,7 +517,7 @@ impl Launcher {
         for (i, (action, rect)) in actions
             .iter()
             .copied()
-            .zip(layout.action_rects(actions.len()))
+            .zip(SetupLayout::panel_actions(r,actions.len()))
             .enumerate()
         {
             let (label, icon) = action_label(action);
@@ -598,24 +540,23 @@ impl Launcher {
                 Some(icon),
             ) {
                 match action {
-                    PrepAction::Pick => self.pick_folder(),
+                    PrepAction::Pick => self.dispatch(crate::providers::commands::Command::PickGameFolder),
                     PrepAction::Verify => {
-                        self.go(Page::Verify);
-                        self.run_verify();
+                        self.dispatch(crate::providers::commands::Command::Navigate(Page::Verify));
+                        self.dispatch(crate::providers::commands::Command::VerifyFiles);
                     }
-                    PrepAction::Engines => self.open_engine_picker(),
-                    PrepAction::Prepare | PrepAction::Rebuild => self.confirm_precompile = true,
-                    PrepAction::Play => self.start_selected_game(false),
-                    PrepAction::Pause | PrepAction::Resume => self.toggle_pause(),
-                    PrepAction::Stop => self.stop_run(),
-                    PrepAction::Skip => self.skip_prep(),
-                    PrepAction::Session => self.go(Page::Session),
-                    PrepAction::Logs => self.go(Page::Logs),
+                    PrepAction::Engines => self.dispatch(crate::providers::commands::Command::OpenEnginePicker),
+                    PrepAction::Prepare | PrepAction::Rebuild => self.dispatch(crate::providers::commands::Command::ConfirmPreparation),
+                    PrepAction::Play => self.dispatch(crate::providers::commands::Command::Play { skip_preparation: false }),
+                    PrepAction::Pause | PrepAction::Resume => self.dispatch(crate::providers::commands::Command::TogglePause),
+                    PrepAction::Stop => self.dispatch(crate::providers::commands::Command::Stop),
+                    PrepAction::Skip => self.dispatch(crate::providers::commands::Command::SkipPreparation),
+                    PrepAction::Session => self.dispatch(crate::providers::commands::Command::Navigate(Page::Session)),
+                    PrepAction::Logs => self.dispatch(crate::providers::commands::Command::Navigate(Page::Logs)),
                     PrepAction::Wait => {}
                 }
             }
         }
-        self.page_bottom = r.bottom();
     }
 }
 
@@ -702,7 +643,7 @@ impl Launcher {
         );
         let closed = modal(
             ctx,
-            "precompile",
+            crate::providers::modals::spec(crate::providers::modals::ModalId::Preparation).key,
             vec2(520., 250.),
             "Build shaders",
             "Runs once and resumes if interrupted.",
@@ -732,12 +673,12 @@ impl Launcher {
                     Some(Icon::Play),
                 ) {
                     close = true;
-                    self.start(RunKind::Precompile);
+                    self.dispatch(crate::providers::commands::Command::PrepareShaders);
                 }
             },
         );
         if closed || close {
-            self.confirm_precompile = false;
+            self.dispatch(crate::providers::commands::Command::ClosePreparation);
         }
     }
 }

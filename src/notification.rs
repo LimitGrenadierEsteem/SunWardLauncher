@@ -1,6 +1,6 @@
 //! Shared draggable, modal notification chrome for the SunWard launcher.
 use crate::theme;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Rect, Sense, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, Id, Rect, Sense};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -10,6 +10,7 @@ pub enum Decision {
 }
 
 pub fn reset(ctx: &egui::Context, id: Id) {
+    crate::motion::modal(ctx,id,false);
     ctx.data_mut(|data| {
         data.remove::<egui::Pos2>(id.with("center"));
         data.remove::<bool>(id.with("shown"));
@@ -19,6 +20,7 @@ pub fn reset(ctx: &egui::Context, id: Id) {
 }
 
 pub fn crash(ctx: &egui::Context, id: Id, message: &str, crash: &crate::crash_log::CrashLog) -> Decision {
+        let paint_tokens=crate::providers::theme_provider::palette(ctx);
     use crate::i18n::catalog::tr;
     let screen = ctx.screen_rect();
     let width = (screen.width() - 64.).clamp(180., 780.);
@@ -33,19 +35,11 @@ pub fn crash(ctx: &egui::Context, id: Id, message: &str, crash: &crate::crash_lo
         .default_size(vec2(width + 36., (screen.height() - 40.).min(600.)))
         .movable(false)
         .constrain_to(screen.shrink(4.));
-    let frame = egui::Frame::new()
-        .fill(theme::BG_100)
-        .stroke(Stroke::new(1_f32, theme::LINE_HOVER))
-        .corner_radius(theme::RADIUS_LG)
-        .inner_margin(18)
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 10], blur: 26, spread: 2, color: Color32::from_black_alpha(155),
-        });
-    let response = egui::Modal::new(id)
-        .area(area)
-        .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(150))
-        .show(ctx, |ui| {
+    let chrome=theme::adaptive::ModalChrome::new(ctx,id);
+    let response=egui::Modal::new(id)
+        .area(area).frame(chrome.frame(ctx)).backdrop_color(chrome.scrim())
+        .show(ctx,|ui|{
+            chrome.apply(ui);
             ui.set_width(width);
             let mut decision = Decision::Pending;
 
@@ -60,14 +54,14 @@ pub fn crash(ctx: &egui::Context, id: Id, message: &str, crash: &crate::crash_lo
             }
             let p = ui.painter();
             theme::icon(p, theme::Icon::Warning, header.left_top() + vec2(17., 22.), 24., theme::DANGER);
-            p.text(header.left_top() + vec2(42., 3.), Align2::LEFT_TOP, crate::i18n::catalog::tr("SUNWARD / SYSTEM ALERT"), theme::font(11., "bold"), theme::ACCENT);
+            p.text(header.left_top() + vec2(42., 3.), Align2::LEFT_TOP, crate::i18n::catalog::tr("SUNWARD / SYSTEM ALERT"), theme::font(11., "bold"), paint_tokens.color(theme::ACCENT));
             p.text(header.left_top() + vec2(42., 19.), Align2::LEFT_TOP, tr("crash.log_title"), theme::font(24., "title"), theme::TEXT);
             let line = Rect::from_min_size(pos2(header.left(), header.bottom() - 3.), vec2(width, 3.));
             for i in 0..32 {
                 let a = i as f32 / 32.;
                 let b = (i + 1) as f32 / 32.;
                 let segment = Rect::from_min_max(pos2(line.left() + width * a, line.top()), pos2(line.left() + width * b, line.bottom()));
-                p.rect_filled(segment, 0, theme::mix(theme::ACCENT_FILL, theme::ACCENT_END, a));
+                p.rect_filled(segment, 0, theme::mix(paint_tokens.color(theme::ACCENT_FILL), paint_tokens.color(theme::ACCENT_END), a));
             }
             if theme::icon_button(ui, close, id.with("close"), theme::Icon::Close, true, "Dismiss notification") {
                 decision = Decision::Dismiss;
@@ -95,7 +89,7 @@ pub fn crash(ctx: &egui::Context, id: Id, message: &str, crash: &crate::crash_lo
                     .on_hover_text(crash.write_error.as_deref().unwrap_or(note));
             }
             ui.add_space(6.);
-            egui::Frame::new().fill(theme::BG_200).corner_radius(theme::RADIUS_SM)
+            egui::Frame::new().fill(paint_tokens.color(theme::BG_200)).corner_radius(paint_tokens.small_radius())
                 .inner_margin(10).show(ui, |ui| {
                     // Leave enough space for chrome, status rows, buttons and dragging at 900x620.
                     let available = (screen.height() - 440.).clamp(96., 310.);

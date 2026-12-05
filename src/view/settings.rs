@@ -10,18 +10,8 @@ mod dropdown;
 mod game;
 mod options;
 
-const TABS: [&str; 6] = ["Game", "Display", "Options", "About", "Runtime", "Features"];
-/// The order the tabs are listed in (indices into TABS, which other code uses).
-pub(super) const TAB_ORDER: [usize; 6] = [0, 4, 5, 1, 2, 3];
-
-const TAB_ICONS: [Icon; 6] = [
-    Icon::Gamepad,
-    Icon::Monitor,
-    Icon::Sliders,
-    Icon::Info,
-    Icon::Server,
-    Icon::Mods,
-];
+pub(super) use crate::providers::navigation::TAB_ORDER;
+use crate::providers::navigation::SETTINGS;
 
 /// Stable left navigation plus a separately clipped right-hand pane.
 /// The shell widens Settings at the minimum window size, preserving enough
@@ -53,7 +43,8 @@ impl SettingsLayout {
 impl Launcher {
     pub(super) fn settings_page(&mut self, ui: &mut Ui, area: Rect) {
         let content = self.settings_navigation(ui, area);
-        let phase = self.motion.tab(ui.ctx(), self.settings_tab);
+        let model = self.ui_snapshot().settings.clone();
+        let phase=crate::motion::tab_phase(ui.ctx(),egui::Id::new("settings-tab-motion"),model.tab);
         if self.settings_search.trim().is_empty() {
             self.settings_body(ui, content, phase);
         } else {
@@ -61,27 +52,20 @@ impl Launcher {
         }
     }
 
-    pub(super) fn select_settings_tab(&mut self, tab: usize) {
-        if tab >= TABS.len() {
-            return;
-        }
-        self.settings_tab = tab;
-        self.settings_search.clear();
-        self.dd = None;
-    }
+
 
     pub(super) fn settings_sections(&mut self, ui: &mut Ui, shell: ShellLayout) {
         let lang = self.config.language;
         for (row, &tab) in TAB_ORDER.iter().enumerate() {
             if section_nav_item(
                 ui,
-                shell.secondary(row),
+                Rect::from_min_max(shell.secondary(row).min+vec2(12.,0.),shell.secondary(row).max),
                 ("settings-section", tab),
-                lang.tab(tab, TABS[tab]),
-                TAB_ICONS[tab],
+                lang.tab(tab, SETTINGS[tab].title),
+                SETTINGS[tab].icon,
                 self.settings_search.trim().is_empty() && self.settings_tab == tab,
             ) {
-                self.select_settings_tab(tab);
+                self.dispatch(crate::providers::commands::Command::SettingsTab(tab));
             }
         }
     }
@@ -89,7 +73,7 @@ impl Launcher {
     fn settings_navigation(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let layout = SettingsLayout::new(area);
         let lang = self.config.language;
-        let response = text_field(
+        let response = crate::providers::components::ComponentRegistry::field(
             ui,
             layout.search,
             "settings-search",
@@ -121,6 +105,7 @@ impl Launcher {
     }
 
     fn settings_results(&mut self, ui: &mut Ui, c: Rect) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let p = ui.painter().clone();
         let results = ui.ctx().data_mut(|data| {
             data.get_temp_mut_or_default::<crate::settings_search::SearchCache>(
@@ -146,12 +131,12 @@ impl Launcher {
                 &mut result_ui,
                 r,
                 ("settings-result", n),
-                TAB_ICONS[entry.tab],
+                SETTINGS[entry.tab].icon,
                 entry.title,
                 entry.detail,
                 Status {
-                    text: self.config.language.tab(entry.tab, TABS[entry.tab]),
-                    color: Some(ACCENT),
+                    text: self.config.language.tab(entry.tab, SETTINGS[entry.tab].title),
+                    color: Some(paint_tokens.color(ACCENT)),
                 },
                 true,
             ) {
@@ -169,7 +154,7 @@ impl Launcher {
             p.galley(c.min, galley, TEXT_MUTED);
         }
         if let Some(tab) = target {
-            self.select_settings_tab(tab);
+            self.dispatch(crate::providers::commands::Command::SettingsTab(tab));
             ui.ctx().data_mut(|d| {
                 d.insert_temp(
                     egui::Id::new(("settings-fixed-scroll", "game", 2)),
@@ -189,32 +174,17 @@ impl Launcher {
                 .max_rect(c),
         );
         body.set_clip_rect(c.intersect(ui.clip_rect()));
-        body.set_opacity(0.80 + phase * 0.20);
-        match self.settings_tab {
-            0 => self.settings_game(&mut body, c),
-            1 => self.settings_fixed_body(&mut body, c, "display", Self::settings_display),
-            2 => self.settings_fixed_body(&mut body, c, "options", Self::settings_options),
-            4 => self.settings_runtime(&mut body, c),
-            5 => self.settings_features(&mut body, c),
-            _ => self.settings_fixed_body(&mut body, c, "about", Self::settings_about),
+        body.set_opacity(crate::motion::opacity(phase));
+        use crate::providers::presentation::Target;
+        let tab=self.ui_snapshot().settings.tab;
+        let target=Target::settings(tab);
+        let spec=crate::providers::screens::settings(tab);
+        if matches!(target,Target::RuntimeSettings|Target::FeatureSettings){
+            self.presentation_page(&mut body,c,target,0.);
+        }else{
+            self.fixed_section_body(&mut body,c,egui::Id::new(("settings-fixed-scroll",spec.key,2)),
+                |me,ui,rect|me.presentation_page(ui,rect,target,0.));
         }
-    }
-
-    /// Hand-positioned option pages share the same independent right-pane
-    /// scrolling. Each section retains its own offset and measured extent.
-    fn settings_fixed_body(
-        &mut self,
-        ui: &mut Ui,
-        view: Rect,
-        id: &str,
-        draw: fn(&mut Self, &mut Ui, Rect),
-    ) {
-        self.fixed_section_body(
-            ui,
-            view,
-            egui::Id::new(("settings-fixed-scroll", id, 2)),
-            draw,
-        );
     }
 
     fn settings_scroll(ui: &Ui, view: Rect, key: egui::Id, height: f32) -> f32 {
@@ -275,7 +245,7 @@ mod tests {
         crate::theme::install(&ctx);
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             ctx.fonts(|fonts| {
-                for icon in TAB_ICONS.into_iter().chain([Icon::Search, Icon::Close]) {
+                for icon in SETTINGS.into_iter().map(|s| s.icon).chain([Icon::Search, Icon::Close]) {
                     assert!(
                         fonts.has_glyph(&font(17., "icons"), font_awesome_glyph(icon)),
                         "missing Font Awesome glyph {}",

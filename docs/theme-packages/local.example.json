@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "background": [8, 15, 27],
+  "panel": [13, 26, 43],
+  "field": [18, 30, 47],
+  "hover": [25, 38, 53],
+  "border": [66, 94, 122],
+  "accent": [99, 215, 230],
+  "accent_end": [244, 145, 192],
+  "primary_top": [213, 244, 255],
+  "primary_bottom": [116, 189, 225],
+  "artwork": false,
+  "radius": 12
+}

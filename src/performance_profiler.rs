@@ -77,7 +77,7 @@ pub fn ui(me:&crate::Launcher,ui:&mut eframe::egui::Ui){
     let lang=me.config.language;
     let id=ui.id().with("performance-profiler-state");
     let mut state=ui.ctx().data_mut(|d|d.get_temp::<State>(id).unwrap_or_default());
-    egui::CollapsingHeader::new(lang.tr("Performance profiler","Профилировщик производительности")).id_salt("performance-profiler").show(ui,|ui|{
+    crate::theme::vice_section(ui,"performance-profiler",lang.tr("Performance profiler","Профилировщик производительности"),"",false,false,true,|ui|{
         ui.label(lang.tr("Analyze the latest runtime log on demand. Only heavy-world windows (≥1000 draws/frame) are ranked. Overlapping stages are not additive.","Анализ последнего журнала по запросу. Ранжируются только окна тяжёлой сцены (≥1000 draw calls/кадр). Пересекающиеся стадии нельзя складывать."));
         if ui.button(lang.tr("Analyze latest log","Анализировать последний журнал")).clicked(){
             if let Some(path)=crate::perf::last_log(){

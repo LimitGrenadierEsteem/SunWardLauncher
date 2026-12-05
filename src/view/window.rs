@@ -1,6 +1,6 @@
 //! Window composition, page transforms and input routing.
 use super::header::{caption_drag, window_controls, HeaderLayout, HEADER_HEIGHT};
-use super::layout::{home_card, ShellLayout};
+use super::layout::ShellLayout;
 use super::settings::TAB_ORDER;
 use super::tools::{is_tools_page, step_tools_page, tool_title};
 use crate::theme::*;
@@ -21,8 +21,9 @@ struct PageLayout {
 
 impl PageLayout {
     fn new(shell: ShellLayout, page: Page) -> Self {
-        let home = page == Page::Play;
-        let settings = page == Page::Settings;
+        let schema=crate::providers::screens::screen(page);
+        let home=schema.home();
+        let settings=page==Page::Settings;
         let content = shell.content;
         let offset = if home { 0. } else { content.top() };
         let area = if home {
@@ -30,11 +31,7 @@ impl PageLayout {
         } else {
             // Fixed screens still use logical y coordinates. The page layer
             // maps them to the shared right-hand pane, not to the navigation.
-            let w = (content.width() - 24.).min(if settings || is_tools_page(page) {
-                1080.
-            } else {
-                1040.
-            });
+            let w = (content.width() - 24.).min(schema.max_width);
             Rect::from_min_max(
                 pos2(content.center().x - w * 0.5, 0.),
                 pos2(content.center().x + w * 0.5, content.height() - 12.),
@@ -67,20 +64,7 @@ struct PageScroll {
     maximum: f32,
 }
 
-fn page_title(page: Page) -> &'static str {
-    match page {
-        Page::Session => "Session overview",
-        Page::News => "Progress notes",
-        Page::Setup => "Setup",
-        Page::Logs => "Logs & crashes",
-        Page::Links => "Project links",
-        Page::Settings => "Settings",
-        Page::Saves => "Saves",
-        Page::Verify => "Game files",
-        Page::Welcome => "Welcome to Sunward",
-        Page::Play => "",
-    }
-}
+fn page_title(page:Page)->&'static str {crate::providers::screens::screen(page).title}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NavigationKey {
@@ -138,21 +122,25 @@ impl Launcher {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.draw_window(ui, time));
-        if self.confirm_precompile {
-            self.precompile_modal(ctx);
+        use crate::providers::modals::{ModalId,MODALS};
+        for modal in MODALS {
+            if !self.modal_state().open(modal.id){crate::motion::modal(ctx,egui::Id::new(modal.key),false);}
+            match modal.id {
+                ModalId::Preparation if self.modal_state().open(modal.id)=>self.precompile_modal(ctx),
+                ModalId::Engines if self.modal_state().open(modal.id)=>self.engine_picker_modal(ctx),
+                // Always prime the launch animation when closed.
+                ModalId::LaunchCheck=>self.play_check_modal(ctx,time),
+                // Crash restoration/rendering remains in the native window lifecycle.
+                _=>{}
+            }
         }
-        self.engine_picker_modal(ctx);
-        self.play_check_modal(ctx, time);
     }
 
     fn navigation_input(&mut self, ctx: &egui::Context) {
-        let modal = self.confirm_precompile
-            || self.engine_picker.open
-            || self.diagnostics.crash_prompt
-            || self.launch_modal_open();
+        let modal=self.modal_state().blocks();
         let pad = crate::pad_nav::begin(ctx, modal);
         if self.launch_modal_open() && pad.back {
-            self.cancel_play_check();
+            self.dispatch(crate::providers::commands::Command::CancelPlayCheck);
             return;
         }
         if modal || self.folder_busy {
@@ -165,20 +153,20 @@ impl Launcher {
                 }
             } else {
                 match key {
-                    NavigationKey::Home => self.go(Page::Play),
-                    NavigationKey::Setup => self.go(Page::Setup),
-                    NavigationKey::Tools => self.open_primary_page(Page::Session),
-                    NavigationKey::Settings => self.go(Page::Settings),
-                    NavigationKey::ToggleSettings => self.go(if self.page == Page::Settings {
+                    NavigationKey::Home => self.dispatch(crate::providers::commands::Command::Navigate(Page::Play)),
+                    NavigationKey::Setup => self.dispatch(crate::providers::commands::Command::Navigate(Page::Setup)),
+                    NavigationKey::Tools => self.dispatch(crate::providers::commands::Command::PrimaryPage(Page::Session)),
+                    NavigationKey::Settings => self.dispatch(crate::providers::commands::Command::Navigate(Page::Settings)),
+                    NavigationKey::ToggleSettings => self.dispatch(crate::providers::commands::Command::Navigate(if self.page == Page::Settings {
                         self.settings_return
                     } else {
                         Page::Settings
-                    }),
-                    NavigationKey::Logs => self.go(Page::Logs),
+                    })),
+                    NavigationKey::Logs => self.dispatch(crate::providers::commands::Command::Navigate(Page::Logs)),
                     NavigationKey::Back if self.page == Page::Settings => {
-                        self.go(self.settings_return)
+                        self.dispatch(crate::providers::commands::Command::Navigate(self.settings_return))
                     }
-                    NavigationKey::Back if self.page != Page::Welcome => self.go(Page::Play),
+                    NavigationKey::Back if self.page != Page::Welcome => self.dispatch(crate::providers::commands::Command::Navigate(Page::Play)),
                     NavigationKey::Back => {}
                 }
                 crate::pad_nav::reset(ctx);
@@ -195,7 +183,7 @@ impl Launcher {
             } else {
                 Page::Play
             };
-            self.go(target);
+            self.dispatch(crate::providers::commands::Command::Navigate(target));
             crate::pad_nav::reset(ctx);
         }
         if self.page == Page::Settings && pad.tab_delta != 0 {
@@ -205,29 +193,28 @@ impl Launcher {
                 .unwrap_or(0);
             let tab = TAB_ORDER
                 [(index as i32 + pad.tab_delta).rem_euclid(TAB_ORDER.len() as i32) as usize];
-            self.select_settings_tab(tab);
+            self.dispatch(crate::providers::commands::Command::SettingsTab(tab));
             crate::pad_nav::reset(ctx);
         } else if is_tools_page(self.page) && pad.tab_delta != 0 {
-            self.go(step_tools_page(self.page, pad.tab_delta));
+            self.dispatch(crate::providers::commands::Command::Navigate(step_tools_page(self.page, pad.tab_delta)));
             crate::pad_nav::reset(ctx);
         }
     }
 
     fn draw_window(&mut self, ui: &mut Ui, time: f32) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let window = ui.max_rect();
         crate::skin::background(ui, &self.art, window);
         let header = HeaderLayout::new(window);
-        if !self.confirm_precompile
-            && !self.engine_picker.open
-            && !self.diagnostics.crash_prompt
-            && !self.launch_modal_open()
-        {
+        if !self.modal_state().blocks() {
             // An empty activity slot is part of the draggable caption.
             caption_drag(ui, &header, self.header_has_activity());
         }
         let p = ui.painter().clone();
+        let palette = crate::providers::theme_provider::palette(ui.ctx());
         vertical_fill(&p, header.bounds, 0., |v| {
-            mix(fade(mix(BG_000, SUNSET_PLUM, 0.34), 0.98), fade(BG_000, 0.98), v)
+            let top = if palette.artwork { mix(paint_tokens.color(BG_000), paint_tokens.color(SUNSET_PLUM), 0.34) } else { palette.panel };
+            mix(fade(top, 0.98), fade(palette.background, 0.98), v)
         });
         sunset_rule(
             &p,
@@ -238,18 +225,15 @@ impl Launcher {
             0.55,
         );
         self.top_bar(ui, &header);
-        let shell = ShellLayout::new(window);
-        let blocked = self.confirm_precompile
-            || self.engine_picker.open
-            || self.diagnostics.crash_prompt
-            || self.launch_modal_open();
+        let shell = self.layout_schema().shell(window);
+        let blocked=self.modal_state().blocks();
         ui.add_enabled_ui(!blocked, |ui| self.navigation_rail(ui, shell));
         let layout = PageLayout::new(shell, self.page);
         self.page_backdrop(ui, window, &layout);
         self.draw_page(ui, window, &layout, time);
         let ctx = ui.ctx().clone();
         if window_controls(ui, &header, &ctx) {
-            self.minimize_launcher(&ctx);
+            self.dispatch(crate::providers::commands::Command::MinimizeWindow);
         }
         p.rect_stroke(
             window,
@@ -260,9 +244,10 @@ impl Launcher {
     }
 
     fn page_backdrop(&mut self, ui: &mut Ui, window: Rect, layout: &PageLayout) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         if layout.home() {
             let r = layout.area;
-            let right = (home_card(r).left() - 8.).max(r.left());
+            let right = (self.layout_schema().home_card(r).left() - 8.).max(r.left());
             self.story_title(ui, Rect::from_min_max(r.min, pos2(right, r.bottom())));
             return;
         }
@@ -276,20 +261,22 @@ impl Launcher {
             pos2(area.max.x + 12., layout.offset + area.bottom() + 12.),
         )
         .translate(vec2(layout.slide, 0.));
-        vertical_fill(&p, panel, RADIUS_LG as f32, |v| {
-            mix(fade(mix(BG_200, SUNSET_PLUM, 0.38), 0.96), fade(BG_000, 0.98), v)
+        let palette = crate::providers::theme_provider::palette(ui.ctx());
+        vertical_fill(&p, panel, paint_tokens.large_radius() as f32, |v| {
+            let top = if palette.artwork { mix(paint_tokens.color(BG_200), paint_tokens.color(SUNSET_PLUM), 0.38) } else { palette.field };
+            mix(fade(top, 0.96), fade(palette.background, 0.98), v)
         });
         p.rect_stroke(
             panel,
-            RADIUS_LG,
-            Stroke::new(1.0_f32, fade(LINE_HOVER, 0.5)),
+            paint_tokens.large_radius(),
+            Stroke::new(1.0_f32, fade(paint_tokens.color(LINE_HOVER), 0.5)),
             egui::StrokeKind::Inside,
         );
-        let phase = crate::motion::entrance(ui.ctx(), self.page_at.elapsed().as_secs_f32(), 0.22);
+        let phase = crate::motion::entrance_for(ui.ctx(),self.page_at.elapsed().as_secs_f32(),crate::providers::design::MotionRole::Page);
         p.rect_filled(
             Rect::from_min_size(panel.min + vec2(1., 13.), vec2(3., 36.)),
             1,
-            SUNSET_ROSE,
+            paint_tokens.color(SUNSET_ROSE),
         );
         sunset_rule(&p, Rect::from_min_size(
             pos2(area.min.x + layout.slide, layout.offset + 46.), vec2(108. * phase, 2.)), 0.88);
@@ -311,7 +298,7 @@ impl Launcher {
             Align2::LEFT_TOP,
             title.as_str(),
             font(30., "bold"),
-            SUNSET_CREAM,
+            paint_tokens.color(SUNSET_CREAM),
         );
         let hint = if layout.settings {
             Some("PREFERENCES  /  ESC TO CLOSE")
@@ -368,8 +355,8 @@ impl Launcher {
     }
 
     fn draw_page(&mut self, ui: &mut Ui, window: Rect, layout: &PageLayout, time: f32) {
-        let phase = crate::motion::entrance(ui.ctx(), self.page_at.elapsed().as_secs_f32(), 0.22);
-        let opacity = 0.78 + 0.22 * phase;
+        let phase = crate::motion::entrance_for(ui.ctx(),self.page_at.elapsed().as_secs_f32(),crate::providers::design::MotionRole::Page);
+        let opacity=crate::motion::opacity(phase);
         let scroll = self.page_scroll(ui, layout);
         self.page_bottom = 0.;
         let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("page-layer"));
@@ -396,17 +383,10 @@ impl Launcher {
     }
 
     fn page_content(&mut self, ui: &mut Ui, page: Page, area: Rect, time: f32) {
-        if is_tools_page(page) {
-            self.tools_page(ui, area, time);
-            return;
-        }
-        match page {
-            Page::Play => self.play_page(ui, area, time),
-            Page::Setup => self.setup_page(ui, area, time),
-            Page::Settings => self.settings_page(ui, area),
-            Page::Welcome => self.welcome_page(ui, area, time),
-            _ => unreachable!("tool pages are handled by the shared tools shell"),
-        }
+        let target=crate::providers::presentation::Target::from_page(page);
+        if is_tools_page(page){self.tools_page(ui,area,time,page);}
+        else{self.presentation_page(ui,area,target,time);}
+
     }
 
     fn remember_page_extent(

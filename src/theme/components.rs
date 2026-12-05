@@ -2,11 +2,12 @@
 use super::*;
 
 pub fn card(p: &egui::Painter, rect: Rect, edge: Color32) {
-    p.rect_filled(rect, RADIUS_MD, BG_100);
+    let tokens=crate::providers::theme_provider::palette(p.ctx());
+    p.rect_filled(rect,tokens.radius,tokens.panel);
     p.rect_stroke(
         rect,
-        RADIUS_MD,
-        Stroke::new(1.0_f32, edge),
+        tokens.radius,
+        Stroke::new(1.0_f32, tokens.color(edge)),
         egui::StrokeKind::Inside,
     );
 }
@@ -26,8 +27,9 @@ pub fn setting_row(
     let detail = crate::i18n::catalog::tr(detail);
     let width = (rect.width() - 48.0 - controls_width).max(0.0);
     let p = ui.painter();
-    vertical_fill(p, rect, RADIUS_MD as f32, |t| mix(BG_200, BG_100, t));
-    p.rect_stroke(rect, RADIUS_MD, Stroke::new(1_f32, LINE), egui::StrokeKind::Inside);
+    let palette = crate::providers::theme_provider::palette(ui.ctx());
+    vertical_fill(p, rect, palette.radius as f32, |t| mix(palette.field, palette.panel, t));
+    p.rect_stroke(rect, palette.radius, Stroke::new(1_f32, palette.border), egui::StrokeKind::Inside);
     let text_area = Rect::from_min_size(rect.min + vec2(18., 0.), vec2(width, rect.height()));
     let p = p.with_clip_rect(text_area);
     p.text(
@@ -104,22 +106,8 @@ pub fn segmented(
             ),
             vec2(style.width, style.height),
         );
-        let kind = if Some(index) == selected {
-            Kind::Primary
-        } else {
-            Kind::Secondary
-        };
-        if button_font(
-            ui,
-            rect,
-            (&salt, index),
-            label,
-            kind,
-            enabled.get(index).copied().unwrap_or(true),
-            None,
-            font(style.font_size, "semibold"),
-            0.0,
-        ) && Some(index) != selected
+        if choice_button(ui,rect,(&salt,index),label,Some(index)==selected,
+            enabled.get(index).copied().unwrap_or(true),font(style.font_size,"semibold")) && Some(index) != selected
         {
             picked = Some(index);
         }

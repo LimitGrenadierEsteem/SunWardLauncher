@@ -3,7 +3,8 @@ use super::*;
 impl Launcher {
     // ------------------------------------------------------------------ saves
 
-    pub(crate) fn saves_page(&mut self, ui: &mut Ui, area: Rect) {
+    pub(crate) fn saves_toolbar(&mut self,ui:&mut Ui,area:Rect)->f32 {
+        let model = self.ui_snapshot().saves.clone();
         let p = ui.painter().clone();
         let origin = area.top();
         caption(
@@ -41,10 +42,10 @@ impl Launcher {
             "sv-refresh",
             "Refresh",
             Kind::Secondary,
-            !self.saves_busy,
+            !model.busy,
             Some(Icon::Refresh),
         ) {
-            self.refresh_saves();
+            self.dispatch(crate::providers::commands::Command::RefreshSaves);
         }
         if button(
             ui,
@@ -55,9 +56,9 @@ impl Launcher {
             true,
             Some(Icon::Folder),
         ) {
-            crate::saves::open_folder(&cli::saves_dir());
+            self.dispatch(crate::providers::commands::Command::OpenSavesFolder);
         }
-        let running = self.running == Some(RunKind::Play);
+        let running = model.playing;
         let mut top = origin + 52.;
         if !self.saves_msg.is_empty() || running {
             let msg = if running {
@@ -78,7 +79,14 @@ impl Launcher {
             );
             top += 24.;
         }
-        let body = Rect::from_min_max(pos2(area.min.x, top), area.max);
+        top
+    }
+    pub(crate) fn saves_report(&mut self,ui:&mut Ui,area:Rect)->f32{
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
+        let p=ui.painter().clone();
+        let running=self.ui_snapshot().saves.playing;
+        let body=area;
+        let top=area.top();
         let (slots, err) = match &self.saves {
             None => {
                 let t = if self.saves_busy {
@@ -93,7 +101,7 @@ impl Launcher {
                     font(13., "regular"),
                     TEXT_FAINT,
                 );
-                return;
+                return area.bottom();
             }
             Some(Ok(s)) => (s.clone(), None),
             Some(Err(e)) => (Vec::new(), Some(e.clone())),
@@ -115,16 +123,16 @@ impl Launcher {
             for (si, s) in slots.iter().enumerate() {
                 let containers: usize = s.users.iter().map(|u| u.containers.len()).sum();
                 let r = Self::take(ui, w, 58.);
-                card(&p, r, LINE);
-                icon_tile(&p, r.min.x, r.center().y, Icon::History, ACCENT);
+                card(&p, r, paint_tokens.color(LINE));
+                icon_tile(&p, r.min.x, r.center().y, Icon::History, paint_tokens.color(ACCENT));
                 p.text(pos2(r.min.x + 68., r.center().y - 9.), Align2::LEFT_CENTER, fit(ui, &crate::i18n::catalog::message("saves.slot", &[("slot", &s.name)]), font(15., "semibold"), w - 360.), font(15., "semibold"), TEXT);
                 let users: Vec<String> = s.users.iter().map(|u| if u.who.is_empty() { u.id.clone() } else { u.who.clone() }).collect();
                 p.text(pos2(r.min.x + 68., r.center().y + 10.), Align2::LEFT_CENTER, fit(ui, &format!("title {}  ·  {} user(s): {}  ·  {containers} container(s)", s.title, s.users.len(), users.join(", ")), font(12., "regular"), w - 340.), font(12., "regular"), TEXT_MUTED);
                 if button(ui, Rect::from_min_size(pos2(r.max.x - 284., r.center().y - 14.), vec2(130., 28.)), ("sv-backup", si), "Back up now", Kind::Primary, !me.saves_busy, Some(Icon::Download)) {
-                    me.saves_command(vec!["copy".into(), s.name.clone(), format!("{}-backup-{}", s.name, crate::saves::now_stamp())]);
+                    me.dispatch(crate::providers::commands::Command::CopySave(s.name.clone()));
                 }
                 if button(ui, Rect::from_min_size(pos2(r.max.x - 144., r.center().y - 14.), vec2(130., 28.)), ("sv-list", si), "Backups…", Kind::Secondary, true, Some(Icon::Refresh)) {
-                    me.list_backups(&s.name);
+                    me.dispatch(crate::providers::commands::Command::ListBackups(s.name.clone()));
                 }
                 for u in &s.users {
                     for c in &u.containers {
@@ -147,11 +155,11 @@ impl Launcher {
                             Ok(list) => {
                                 for (bi, b) in list.iter().enumerate() {
                                     let r = Self::take(ui, w, 32.);
-                                    p.rect_filled(r.shrink2(vec2(30., 0.)), RADIUS_SM, BG_200);
+                                    p.rect_filled(r.shrink2(vec2(30., 0.)), paint_tokens.small_radius(), paint_tokens.color(BG_200));
                                     p.text(pos2(r.min.x + 44., r.center().y), Align2::LEFT_CENTER, fit(ui, &format!("{}  {}  {} bytes  {}", b.container, b.version, b.bytes, b.age), font(12., "regular"), w - 184.), font(12., "regular"), TEXT);
                                     let enabled = !running && !me.saves_busy;
                                     if button_font(ui, Rect::from_min_size(pos2(r.max.x - 130., r.center().y - 12.), vec2(96., 24.)), ("sv-restore", si, bi), "Restore", Kind::Secondary, enabled, None, font(12., "semibold"), 0.) {
-                                        me.saves_command(vec!["restore".into(), s.name.clone(), b.container.clone(), "--backup".into(), b.id.clone(), "--user".into(), b.user.clone()]);
+                                        me.dispatch(crate::providers::commands::Command::RestoreSave { slot: s.name.clone(), container: b.container.clone(), backup: b.id.clone(), user: b.user.clone() });
                                     }
                                 }
                             }
@@ -160,5 +168,6 @@ impl Launcher {
                 }
             }
         });
+        area.bottom()
     }
 }

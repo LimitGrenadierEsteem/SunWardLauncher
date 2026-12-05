@@ -22,31 +22,30 @@ impl Launcher {
                     layout.line(ui, p, y + 24., &format!("Step {} of {}  ·  {eta}  ·  {} jobs  ·  {}", b.phase, b.phases, b.jobs, b.current), TEXT_MUTED);
                     progress(p, Rect::from_min_size(pos2(x, y + 50.), vec2(tw, 3.)), Some(b.overall), time);
                     if button(ui, Rect::from_min_size(pos2(x, y + 66.), vec2(150., 38.)), "wz-pause", if paused { "Resume" } else { "Pause" }, Kind::Secondary, true, Some(if paused { Icon::Play } else { Icon::Stop })) {
-                        self.toggle_pause();
+                        self.dispatch(crate::providers::commands::Command::TogglePause);
                     }
                 } else {
                     let t = if self.status.is_empty() { "Not prepared yet.".to_string() } else { self.status.clone() };
                     layout.line(ui, p, y, &t, TEXT_MUTED);
                     if button(ui, Rect::from_min_size(pos2(x, y + 30.), vec2(190., 38.)), "wz-build", "Prepare now", Kind::Primary, self.engine_ready() && self.running.is_none(), Some(Icon::Download)) {
-                        self.start(RunKind::Precompile);
+                        self.dispatch(crate::providers::commands::Command::PrepareShaders);
                     }
                 }
                 if ready {
                     if button(ui, next, "wz-next3", "Next", Kind::Primary, true, Some(Icon::Chevron)) {
-                        self.wizard.step = 4;
+                        self.dispatch(crate::providers::commands::Command::WizardStep(4));
                     }
                 } else {
                     layout.line(ui, p, body.max.y - 92., "Playing without preparing works, but the game stutters while shaders compile live the first time.", TEXT_FAINT);
                     if button(ui, Rect::from_min_size(pos2(x, body.max.y - 64.), vec2(250., 40.)), "wz-playnow", "Play now without preparing", Kind::Secondary, self.game_ok && self.engine_ready(), Some(Icon::Play)) {
                         self.pause.store(false, std::sync::atomic::Ordering::Relaxed);
-                        self.config.wizard_done = true;
-                        self.save();
-                        self.go(Page::Play);
+                        self.dispatch(crate::providers::commands::Command::FinishWizard);
+                        self.dispatch(crate::providers::commands::Command::Navigate(Page::Play));
                         if building {
                             self.play_after_build = true;
-                            self.skip_prep();
+                            self.dispatch(crate::providers::commands::Command::SkipPreparation);
                         } else {
-                            self.start_selected_game(true);
+                            self.dispatch(crate::providers::commands::Command::Play { skip_preparation: true });
                         }
                     }
                 }

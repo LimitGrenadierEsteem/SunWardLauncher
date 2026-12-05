@@ -1,0 +1,545 @@
+{
+  "schema": 1,
+  "screens": {
+    "home": {
+      "id": "home-deck",
+      "element": {
+        "kind": "deck",
+        "placements": [
+          {
+            "block": "home_readiness",
+            "y": 0
+          },
+          {
+            "block": "home_selectors",
+            "y": 172
+          },
+          {
+            "block": "home_primary",
+            "y": 245
+          },
+          {
+            "block": "home_progress",
+            "y": 318
+          },
+          {
+            "block": "home_secondary",
+            "y": 331
+          },
+          {
+            "block": "home_status",
+            "y": 391
+          }
+        ]
+      }
+    },
+    "setup": {
+      "id": "setup",
+      "element": {
+        "kind": "column",
+        "gap": 0,
+        "children": [
+          {
+            "id": "setup-top",
+            "element": {
+              "kind": "spacer",
+              "height": 62
+            }
+          },
+          {
+            "id": "setup-content",
+            "element": {
+              "kind": "column",
+              "gap": 10,
+              "children": [
+                {
+                  "id": "setup_banner",
+                  "element": {
+                    "kind": "block",
+                    "block": "setup_banner"
+                  }
+                },
+                {
+                  "id": "setup_cards",
+                  "element": {
+                    "kind": "block",
+                    "block": "setup_cards"
+                  }
+                },
+                {
+                  "id": "setup_preparation",
+                  "element": {
+                    "kind": "block",
+                    "block": "setup_preparation"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "welcome": {
+      "id": "welcome",
+      "element": {
+        "kind": "column",
+        "gap": 0,
+        "children": [
+          {
+            "id": "welcome-top",
+            "element": {
+              "kind": "spacer",
+              "height": 56
+            }
+          },
+          {
+            "id": "welcome_header",
+            "element": {
+              "kind": "block",
+              "block": "welcome_header"
+            }
+          },
+          {
+            "id": "welcome_stepper",
+            "element": {
+              "kind": "block",
+              "block": "welcome_stepper"
+            }
+          },
+          {
+            "id": "welcome_body",
+            "element": {
+              "kind": "block",
+              "block": "welcome_body"
+            }
+          }
+        ]
+      }
+    },
+    "settings": {
+      "id": "settings",
+      "element": {
+        "kind": "native",
+        "slot": "settings"
+      }
+    },
+    "session": {
+      "id": "session",
+      "element": {
+        "kind": "column",
+        "gap": 6,
+        "children": [
+          {
+            "id": "session-update",
+            "element": {
+              "kind": "session_row",
+              "source": "update"
+            }
+          },
+          {
+            "id": "session-files",
+            "element": {
+              "kind": "session_row",
+              "source": "files"
+            }
+          },
+          {
+            "id": "session-engine",
+            "element": {
+              "kind": "session_row",
+              "source": "engine"
+            }
+          },
+          {
+            "id": "session-shaders",
+            "element": {
+              "kind": "session_row",
+              "source": "shaders"
+            }
+          },
+          {
+            "id": "session-pipelines",
+            "element": {
+              "kind": "session_row",
+              "source": "pipelines"
+            }
+          },
+          {
+            "id": "session-controller",
+            "element": {
+              "kind": "session_row",
+              "source": "controller"
+            }
+          },
+          {
+            "id": "session-preset",
+            "element": {
+              "kind": "session_preset"
+            }
+          },
+          {
+            "id": "session-performance",
+            "element": {
+              "kind": "session_row",
+              "source": "performance"
+            }
+          }
+        ]
+      }
+    },
+    "files": {
+      "id": "files",
+      "element": {
+        "kind": "column",
+        "gap": 0,
+        "children": [
+          {
+            "id": "files_toolbar",
+            "element": {
+              "kind": "block",
+              "block": "files_toolbar"
+            }
+          },
+          {
+            "id": "files_report",
+            "element": {
+              "kind": "block",
+              "block": "files_report"
+            }
+          }
+        ]
+      }
+    },
+    "saves": {
+      "id": "saves",
+      "element": {
+        "kind": "column",
+        "gap": 0,
+        "children": [
+          {
+            "id": "saves_toolbar",
+            "element": {
+              "kind": "block",
+              "block": "saves_toolbar"
+            }
+          },
+          {
+            "id": "saves_report",
+            "element": {
+              "kind": "block",
+              "block": "saves_report"
+            }
+          }
+        ]
+      }
+    },
+    "logs": {
+      "id": "logs",
+      "element": {
+        "kind": "column",
+        "gap": 0,
+        "children": [
+          {
+            "id": "logs_toolbar",
+            "element": {
+              "kind": "block",
+              "block": "logs_toolbar"
+            }
+          },
+          {
+            "id": "logs-columns",
+            "element": {
+              "kind": "split",
+              "ratio": 0.63,
+              "gap": 12,
+              "left": {
+                "id": "logs_text",
+                "element": {
+                  "kind": "block",
+                  "block": "logs_text"
+                }
+              },
+              "right": {
+                "id": "logs_crashes",
+                "element": {
+                  "kind": "block",
+                  "block": "logs_crashes"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "news": {
+      "id": "news",
+      "element": {
+        "kind": "column",
+        "gap": 8,
+        "children": [
+          {
+            "id": "news-count",
+            "element": {
+              "kind": "caption",
+              "source": "news_count"
+            }
+          },
+          {
+            "id": "news-split",
+            "element": {
+              "kind": "split",
+              "ratio": 0.56,
+              "gap": 16,
+              "left": {
+                "id": "featured",
+                "element": {
+                  "kind": "news_hero"
+                }
+              },
+              "right": {
+                "id": "archive",
+                "element": {
+                  "kind": "news_archive"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "links": {
+      "id": "links",
+      "element": {
+        "kind": "column",
+        "gap": 8,
+        "children": [
+          {
+            "id": "project-caption",
+            "element": {
+              "kind": "caption",
+              "source": "project"
+            }
+          },
+          {
+            "id": "catalog-links",
+            "element": {
+              "kind": "links"
+            }
+          }
+        ]
+      }
+    },
+    "about": {
+      "id": "about",
+      "element": {
+        "kind": "column",
+        "gap": 12,
+        "children": [
+          {
+            "id": "brand",
+            "element": {
+              "kind": "brand"
+            }
+          },
+          {
+            "id": "local-actions",
+            "element": {
+              "kind": "actions",
+              "items": [
+                "relocate_runtime",
+                "copy_version"
+              ]
+            }
+          },
+          {
+            "id": "runtime-note",
+            "element": {
+              "kind": "text",
+              "source": "runtime_note",
+              "max_width": 1080
+            }
+          },
+          {
+            "id": "separator",
+            "element": {
+              "kind": "rule"
+            }
+          },
+          {
+            "id": "privacy",
+            "element": {
+              "kind": "text",
+              "source": "privacy",
+              "max_width": 560
+            }
+          },
+          {
+            "id": "repository",
+            "element": {
+              "kind": "actions",
+              "items": [
+                "open_repository"
+              ]
+            }
+          },
+          {
+            "id": "licensing",
+            "element": {
+              "kind": "caption",
+              "source": "licensing"
+            }
+          },
+          {
+            "id": "license",
+            "element": {
+              "kind": "text",
+              "source": "license_notice",
+              "max_width": 620
+            }
+          },
+          {
+            "id": "font-license",
+            "element": {
+              "kind": "actions",
+              "items": [
+                "copy_font_license"
+              ]
+            }
+          },
+          {
+            "id": "service",
+            "element": {
+              "kind": "text",
+              "source": "web_status",
+              "max_width": 1080
+            }
+          }
+        ]
+      }
+    },
+    "game_settings": {
+      "id": "game-settings",
+      "element": {
+        "kind": "column",
+        "gap": 0,
+        "children": [
+          {
+            "id": "game_folder",
+            "element": {
+              "kind": "block",
+              "block": "game_folder"
+            }
+          },
+          {
+            "id": "game_engine",
+            "element": {
+              "kind": "block",
+              "block": "game_engine"
+            }
+          },
+          {
+            "id": "game_saves",
+            "element": {
+              "kind": "block",
+              "block": "game_saves"
+            }
+          }
+        ]
+      }
+    },
+    "display_settings": {
+      "id": "display-grid",
+      "element": {
+        "kind": "display_grid",
+        "rows": [
+          "mode",
+          "resolution",
+          "frame_limit",
+          "vsync",
+          "monitor"
+        ]
+      }
+    },
+    "options_settings": {
+      "id": "options-settings",
+      "element": {
+        "kind": "column",
+        "gap": 0,
+        "children": [
+          {
+            "id": "option_language",
+            "element": {
+              "kind": "block",
+              "block": "option_language"
+            }
+          },
+          {
+            "id": "option_accessibility",
+            "element": {
+              "kind": "block",
+              "block": "option_accessibility"
+            }
+          },
+          {
+            "id": "option_theme",
+            "element": {
+              "kind": "block",
+              "block": "option_theme"
+            }
+          },
+          {
+            "id": "package_manager",
+            "element": {
+              "kind": "block",
+              "block": "package_manager"
+            }
+          },
+          {
+            "id": "option_play",
+            "element": {
+              "kind": "block",
+              "block": "option_play"
+            }
+          },
+          {
+            "id": "option_cache",
+            "element": {
+              "kind": "block",
+              "block": "option_cache"
+            }
+          },
+          {
+            "id": "option_integrations",
+            "element": {
+              "kind": "block",
+              "block": "option_integrations"
+            }
+          }
+        ]
+      }
+    },
+    "runtime_settings": {
+      "id": "runtime-sections",
+      "element": {
+        "kind": "runtime_sections",
+        "sections": [
+          "selection",
+          "profiles",
+          "performance",
+          "advanced"
+        ]
+      }
+    },
+    "feature_settings": {
+      "id": "feature-sections",
+      "element": {
+        "kind": "feature_sections",
+        "sections": [
+          "game",
+          "upscaling",
+          "launcher"
+        ]
+      }
+    }
+  }
+}

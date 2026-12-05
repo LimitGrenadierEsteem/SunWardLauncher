@@ -95,6 +95,8 @@ pub struct Config {
     pub minimize_on_play: bool,
     #[serde(default)]
     pub reduced_motion: bool,
+    #[serde(default)]
+    pub theme: crate::providers::theme_provider::ThemeId,
     /// Play preset: "stable", "experimental" or "custom" (`presets`).
     #[serde(default = "default_preset")]
     pub preset: String,
@@ -180,6 +182,7 @@ impl Default for Config {
             auto_update: true,
             minimize_on_play: true,
             reduced_motion: false,
+            theme: Default::default(),
             preset: default_preset(),
             runtime_mode: default_runtime(),
             managed_engine: String::new(),
@@ -293,6 +296,13 @@ pub struct WizardState {
 }
 
 pub struct Launcher {
+    pub(crate) providers: crate::providers::Providers,
+    pub(crate) command_bus: crate::providers::commands::CommandBus,
+    pub(crate) ui_state: crate::providers::reactive::ReactiveStateStore,
+    pub(crate) module_lifecycle: crate::providers::lifecycle::LifecycleManager,
+    pub(crate) settings_state: crate::providers::settings_state::SettingsState,
+    pub(crate) config_revision: u64,
+    pub(crate) provider_events: crate::providers::web::events::Subscription,
     pub runtime: RuntimeState,
     pub engine_picker: engine_picker::Picker,
     pub updates: UpdateState,
@@ -317,7 +327,7 @@ pub struct Launcher {
     /// The header picture from the selected game folder, and the folder it was loaded for.
     pub header: Option<egui::TextureHandle>,
     pub header_for: Option<String>,
-    pub presence: discord::Presence,
+    pub presence: Box<dyn crate::providers::PresenceProvider>,
     pub presence_last: Option<discord::Activity>,
     pub run_started: u64,
     /// Scroll offset of the Settings, Game tab and the height of its content.

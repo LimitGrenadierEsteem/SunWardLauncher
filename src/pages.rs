@@ -2,7 +2,7 @@
 //! files, Saves, Logs and crashes, and the first-run wizard. Same theme and widgets as view.rs.
 use crate::theme::*;
 use crate::verify::Level;
-use crate::{cli, perf, presets, tuning};
+use crate::{cli, presets, tuning};
 use crate::{Launcher, LogKind, Page, RunKind, GAME_EXE};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, Ui};
 use std::time::Instant;
@@ -55,7 +55,7 @@ impl Launcher {
         let mut body=ui.new_child(egui::UiBuilder::new().id_salt(id)
             .max_rect(content.translate(vec2(0.,-off))).layout(egui::Layout::top_down(egui::Align::Min)));
         body.set_clip_rect(content);
-        body.style_mut().visuals=vice_visuals();
+        body.style_mut().visuals=crate::providers::theme_provider::visuals_for(body.ctx());
         body.spacing_mut().item_spacing=vec2(0.,8.);
         let w=(content.width()-8.).max(1.);
         f(self,&mut body,w);

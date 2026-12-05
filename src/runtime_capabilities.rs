@@ -300,8 +300,7 @@ impl crate::Launcher {
 
     pub(crate) fn capability_notice(&self, keys: &[&str]) -> Option<(&'static str, bool)> {
         let lang = self.config.language;
-        let report = self.capability_report()?;
-        match report.group(keys) {
+        match crate::providers::capabilities::CapabilityRegistry::switch_support(self.capability_report(), keys) {
             Support::Unsupported => Some((lang.tr("Not supported by selected runtime", "Не поддерживается выбранным runtime"), true)),
             Support::NotDetected => Some((lang.tr("Parameter not detected (legacy probe)", "Параметр не обнаружен (старая сборка)"), false)),
             _ => None,

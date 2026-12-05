@@ -1,7 +1,7 @@
 //! Independent launcher screens.
-mod links;
+pub(super) mod links;
 mod launch_check;
-mod news;
+pub(super) mod news;
 mod play;
 mod session;
 mod setup;

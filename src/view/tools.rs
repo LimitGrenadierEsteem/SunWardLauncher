@@ -4,59 +4,12 @@
 use super::layout::ShellLayout;
 use crate::theme::*;
 use crate::{Launcher, Page};
-use eframe::egui::{self, pos2, Rect, Ui};
-#[cfg(test)]
-use eframe::egui::vec2;
+use eframe::egui::{self, pos2, vec2, Rect, Ui};
 
-#[derive(Clone, Copy)]
-struct ToolSection {
-    page: Page,
-    en: &'static str,
-    title_en: &'static str,
-    icon: Icon,
-}
-
-const TOOLS: [ToolSection; 6] = [
-    ToolSection {
-        page: Page::Session,
-        en: "Session",
-        title_en: "Session overview",
-        icon: Icon::Monitor,
-    },
-    ToolSection {
-        page: Page::Verify,
-        en: "Files",
-        title_en: "Game files",
-        icon: Icon::Folder,
-    },
-    ToolSection {
-        page: Page::Saves,
-        en: "Saves",
-        title_en: "Saves & backups",
-        icon: Icon::History,
-    },
-    ToolSection {
-        page: Page::Logs,
-        en: "Logs",
-        title_en: "Logs & crashes",
-        icon: Icon::Warning,
-    },
-    ToolSection {
-        page: Page::News,
-        en: "Notes",
-        title_en: "Progress notes",
-        icon: Icon::News,
-    },
-    ToolSection {
-        page: Page::Links,
-        en: "Links",
-        title_en: "Project links",
-        icon: Icon::Info,
-    },
-];
+use crate::providers::navigation::TOOLS;
 
 pub(crate) fn is_tools_page(page: Page) -> bool {
-    TOOLS.iter().any(|entry| entry.page == page)
+    crate::providers::modules::is_tools(page)
 }
 
 pub(super) fn step_tools_page(page: Page, delta: i32) -> Page {
@@ -80,21 +33,21 @@ impl Launcher {
         for (row, entry) in TOOLS.iter().filter(|e| e.page != Page::Logs).enumerate() {
             if section_nav_item(
                 ui,
-                shell.secondary(row),
+                Rect::from_min_max(shell.secondary(row).min+vec2(12.,0.),shell.secondary(row).max),
                 ("tools-section", entry.page as u8),
                 crate::i18n::catalog::tr(entry.en),
                 entry.icon,
                 self.page == entry.page,
             ) {
-                self.go(entry.page);
+                self.dispatch(crate::providers::commands::Command::Navigate(entry.page));
             }
         }
     }
 
-    pub(super) fn tools_page(&mut self, ui: &mut Ui, area: Rect, time: f32) {
+    pub(super) fn tools_page(&mut self, ui: &mut Ui, area: Rect, time: f32,page:Page) {
         // Select the content after navigation; changing categories does not
         // animate, translate or invalidate the rail or its hit targets.
-        let Some(entry) = TOOLS.iter().find(|entry| entry.page == self.page) else {
+        let Some(entry) = TOOLS.iter().find(|entry| entry.page == page) else {
             return;
         };
         let inner = Rect::from_min_max(pos2(area.left(), area.top() + 60.), area.max).shrink(8.);
@@ -107,24 +60,14 @@ impl Launcher {
         body.set_clip_rect(body_rect.intersect(ui.clip_rect()));
         // Long, manually positioned content has one right-pane scrollbar.
         // List-based tools retain their own existing independent list scrolls.
-        match entry.page {
-            Page::Session => self.fixed_section_body(
-                &mut body,
-                body_rect,
-                egui::Id::new("tools-session-scroll"),
-                |me, ui, rect| me.session_page(ui, rect, time),
+        use crate::providers::presentation::Target;
+        let target=Target::from_page(entry.page);
+        match target{
+            Target::Session|Target::Links=>self.fixed_section_body(
+                &mut body,body_rect,egui::Id::new(("presentation-tools",entry.page as u8)),
+                |me,ui,rect|me.presentation_page(ui,rect,target,time),
             ),
-            Page::Links => self.fixed_section_body(
-                &mut body,
-                body_rect,
-                egui::Id::new("tools-links-scroll"),
-                Self::links_page,
-            ),
-            Page::Verify => self.verify_page(&mut body, body_rect),
-            Page::Saves => self.saves_page(&mut body, body_rect),
-            Page::Logs => self.logs_page(&mut body, body_rect),
-            Page::News => self.news_page(&mut body, body_rect),
-            _ => {}
+            _=>self.presentation_page(&mut body,body_rect,target,time),
         }
     }
 }

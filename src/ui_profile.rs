@@ -215,11 +215,14 @@ pub(crate) enum Span {
     EffectiveEnv = 0,
     Card = 1,
     Text = 2,
+    CaptureState = 3,
+    PublishState = 4,
+    EditorCommand = 5,
 }
 
 thread_local! {
-    static SPANS: std::cell::Cell<[SpanSample; 3]> = const {
-        std::cell::Cell::new([SpanSample { us: 0., calls: 0 }; 3])
+    static SPANS: std::cell::Cell<[SpanSample; 6]> = const {
+        std::cell::Cell::new([SpanSample { us: 0., calls: 0 }; 6])
     };
 }
 
@@ -252,7 +255,7 @@ struct Sample {
     screenshot_us: f64,
     update_us: f64,
     frame_interval_ms: Option<f64>,
-    spans: [SpanSample; 3],
+    spans: [SpanSample; 6],
 }
 
 impl UiProfile {
@@ -276,7 +279,7 @@ impl UiProfile {
             return None;
         }
         if spans_enabled() {
-            SPANS.with(|spans| spans.set([SpanSample::default(); 3]));
+            SPANS.with(|spans| spans.set([SpanSample::default(); 6]));
         }
         let now = Instant::now();
         Some(FrameTimer {
@@ -331,7 +334,7 @@ impl UiProfile {
                     draw_us: micros(timer.draw_end.duration_since(timer.events_end)),
                     screenshot_us: micros(end.duration_since(timer.draw_end)),
                     update_us: micros(end.duration_since(timer.started)),
-                    spans: if options.spans { SPANS.with(|spans| spans.get()) } else { [SpanSample::default(); 3] },
+                    spans: if options.spans { SPANS.with(|spans| spans.get()) } else { [SpanSample::default(); 6] },
                     frame_interval_ms: previous.map(|previous| {
                         timer.started.duration_since(previous).as_secs_f64() * 1_000.
                     }),
@@ -370,6 +373,9 @@ impl UiProfile {
                     effective_env: span_stats(&run.samples, Span::EffectiveEnv),
                     cards_inclusive: span_stats(&run.samples, Span::Card),
                     text_formatting: span_stats(&run.samples, Span::Text),
+                    state_capture: span_stats(&run.samples, Span::CaptureState),
+                    state_publish: span_stats(&run.samples, Span::PublishState),
+                    editor_command: span_stats(&run.samples, Span::EditorCommand),
                 }),
                 repaint_causes: options.repaint_causes.then_some(run.repaint_causes.as_slice()),
                 diagnostic_overhead: options.repaint_causes.then_some("Repaint-cause collection clones egui's previous-pass cause list and counts call sites after the timing endpoint. It is excluded from phase timings, but adds process CPU/memory work and can affect frame intervals. Counts include delayed requests; they do not prove which request triggered a frame. Do not compare this diagnostic run's whole-process CPU with a clean timing run."),
@@ -428,6 +434,9 @@ struct AdvancedSpans {
     effective_env: SpanStats,
     cards_inclusive: SpanStats,
     text_formatting: SpanStats,
+    state_capture: SpanStats,
+    state_publish: SpanStats,
+    editor_command: SpanStats,
 }
 
 #[derive(Serialize)]

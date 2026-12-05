@@ -34,6 +34,7 @@ enum Tab {
 
 #[derive(Default)]
 pub struct Picker {
+    services: crate::providers::EngineServices,
     pub open: bool,
     pub installing: bool,
     pub installed: Vec<manager::Installed>,
@@ -59,9 +60,10 @@ pub struct Picker {
 }
 
 impl Picker {
-    pub fn new() -> Self {
+    pub fn new(services: crate::providers::EngineServices) -> Self {
         Self {
-            installed: manager::installed(&manager::root()),
+            installed: services.installed(),
+            services,
             ..Default::default()
         }
     }
@@ -70,12 +72,12 @@ impl Picker {
         self.open && self.tab == Tab::Discover && self.pending > 0
     }
 
-    fn refresh_installed(&mut self) {
-        self.installed = manager::installed(&manager::root());
+    pub(crate) fn refresh_installed(&mut self) {
+        self.installed = self.services.installed();
     }
 
     fn installed_for_asset(&self, asset: &manager::Asset) -> Option<&manager::Installed> {
-        manager::matching_install(&self.installed, asset, &manager::root())
+        manager::matching_install(&self.installed, asset, &self.services.root())
     }
 
     pub fn progress(&mut self, got: u64, total: u64) {

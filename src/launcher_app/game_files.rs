@@ -53,7 +53,7 @@ impl Launcher {
     pub(crate) fn refresh_game_checks(&mut self) {
         let path = PathBuf::from(&self.config.game_path);
         self.game_ok = !self.config.game_path.trim().is_empty() && valid_game(&path);
-        self.game_checks = if self.game_ok { game::verify(&path) } else { Vec::new() };
+        self.game_checks = if self.game_ok { self.providers.files.quick_check(&path) } else { Vec::new() };
     }
 
     pub fn use_folder(&mut self, dir: PathBuf) {
@@ -113,12 +113,10 @@ impl Launcher {
         self.folder_busy = true;
         let tx = self.tx.clone();
         let start = PathBuf::from(self.game_edit.trim());
+        let provider = self.providers.files.clone();
+        let title = i18n::catalog::tr("Select your game folder").to_owned();
         std::thread::spawn(move || {
-            let mut d = rfd::FileDialog::new().set_title(i18n::catalog::tr("Select your game folder"));
-            if start.is_dir() {
-                d = d.set_directory(&start);
-            }
-            let _ = tx.send(Message::Picked(d.pick_folder()));
+            let _ = tx.send(Message::Picked(provider.pick_folder(&title, Some(&start))));
         });
     }
 
@@ -126,11 +124,8 @@ impl Launcher {
         if !self.game_ok {
             return None;
         }
-        let data = game::title_data_dir(std::path::Path::new(&self.config.game_path));
-        let root = saves::backup_root(&self.config.cache_dir);
-        let note = match saves::backup(&saves::sources(&data), &root, &saves::now_stamp()) {
+        let note = match self.providers.files.backup_saves(std::path::Path::new(&self.config.game_path), &self.config.cache_dir) {
             Ok(Some((dest, files, bytes))) => {
-                saves::prune(&root, saves::KEEP);
                 format!("Backed up {files} files ({}) to {}", game::human(bytes), dest.display())
             }
             Ok(None) => "No saves to back up yet.".to_string(),
@@ -182,7 +177,7 @@ impl Launcher {
         let created = std::fs::create_dir_all(&cache).is_ok();
         let free = game::free_space(&cache).map(|f| format!(", {} free", game::human(f))).unwrap_or_default();
         notes.push((created, format!("Shader cache: {}{free}", cache.display())));
-        notes.push((true, format!("Settings: {}", config_path().display())));
+        notes.push((true, format!("Settings: {}", self.providers.settings.location().display())));
         notes.push((true, format!("Game data and saves: {}", game::title_data_dir(std::path::Path::new(&self.config.game_path)).display())));
         notes.push((true, "Your game folder is only read; nothing is written there.".into()));
         self.wizard.setup_notes = notes;
@@ -205,9 +200,11 @@ impl Launcher {
         }
         let exe = PathBuf::from(self.config.local_exe.trim());
         let tx = self.tx.clone();
+        let provider = self.providers.runtime.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Message::Local(exe.clone(), runtime::file_hash(&exe), cli::describe(&exe)));
-            let _ = tx.send(Message::Translator(Some(exe.clone()), firstrun::fingerprint(&exe)));
+            let (hash, desc) = provider.describe(&exe);
+            let _ = tx.send(Message::Local(exe.clone(), hash, desc));
+            let _ = tx.send(Message::Translator(Some(exe.clone()), provider.fingerprint(&exe)));
         });
     }
 
@@ -216,20 +213,20 @@ impl Launcher {
         if self.engine_selection_locked() { return; }
         let tx = self.tx.clone();
         let start = PathBuf::from(self.config.local_exe.trim());
+        let provider = self.providers.files.clone();
+        let title = i18n::catalog::tr("Select a scarlett.exe build").to_owned();
         std::thread::spawn(move || {
-            let mut d = rfd::FileDialog::new().set_title(i18n::catalog::tr("Select a scarlett.exe build")).add_filter("scarlett.exe", &["exe"]);
-            if let Some(dir) = start.parent().filter(|d| d.is_dir()) {
-                d = d.set_directory(dir);
-            }
-            let _ = tx.send(Message::PickedExe(d.pick_file()));
+            let _ = tx.send(Message::PickedExe(provider.pick_executable(&title, start.parent())));
         });
     }
 
 
     pub fn pick_local_cache(&mut self) {
         let tx = self.tx.clone();
+        let provider = self.providers.files.clone();
+        let title = i18n::catalog::tr("Select the local build's cache folder").to_owned();
         std::thread::spawn(move || {
-            let _ = tx.send(Message::PickedCache(rfd::FileDialog::new().set_title(i18n::catalog::tr("Select the local build's cache folder")).pick_folder()));
+            let _ = tx.send(Message::PickedCache(provider.pick_folder(&title, None)));
         });
     }
 
@@ -242,8 +239,9 @@ impl Launcher {
         self.verify_busy = true;
         let dir = PathBuf::from(&self.config.game_path);
         let tx = self.tx.clone();
+        let provider = self.providers.files.clone();
         std::thread::spawn(move || {
-            let report = verify::run(&dir);
+            let report = provider.verify(&dir);
             let _ = tx.send(Message::Verified(dir, report));
         });
     }

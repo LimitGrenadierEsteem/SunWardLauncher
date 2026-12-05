@@ -55,14 +55,9 @@ pub fn vice_action(ui: &mut Ui, salt: impl std::hash::Hash, label: &str, kind: K
     button_font(ui,rect,id,label,kind,enabled,lead,font(13.,"semibold"),0.)
 }
 
-fn vice_chevron(p:&egui::Painter, at:Pos2, down:bool, color:Color32){
-    let points=if down{[at+vec2(-4.,-2.),at+vec2(0.,2.),at+vec2(4.,-2.)]}
-        else{[at+vec2(-2.,-4.),at+vec2(2.,0.),at+vec2(-2.,4.)]};
-    p.add(egui::Shape::line(points.to_vec(),Stroke::new(1.5_f32,color)));
-}
-
 /// Full-width section header; all of the row toggles it, not only the arrow.
 pub fn vice_section<R>(ui:&mut Ui,salt:impl std::hash::Hash,title:&str,detail:&str,default_open:bool,force_open:bool,major:bool,body:impl FnOnce(&mut Ui)->R)->Option<R>{
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let id=ui.id().with(salt);
     let mut state=egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(),id,default_open);
     if force_open{state.set_open(true);}
@@ -70,43 +65,47 @@ pub fn vice_section<R>(ui:&mut Ui,salt:impl std::hash::Hash,title:&str,detail:&s
     let clicked=crate::pad_nav::clicked(ui,&response,ui.is_enabled())&&!force_open;
     if clicked{state.toggle(ui);}
     let open=state.is_open();
+    let phase=super::tree::phase(ui.ctx(),id,open);
     let feedback=Feedback::read(ui,&response,!force_open,clicked);
     let h=feedback.hover;
     let rect=feedback.rect(rect);
     let p=ui.painter();
-    let top=mix(if open{mix(BG_300,ACCENT,0.12)}else{BG_200},BG_300,h*0.65);
-    let bottom=mix(BG_100,BG_200,h*0.65);
-    vertical_fill(p,rect,RADIUS_MD as f32,|v|mix(top,bottom,v));
-    p.rect_stroke(rect,RADIUS_MD,Stroke::new(1.0_f32,mix(LINE,ACCENT_END,if open{0.65}else{h*0.7})),egui::StrokeKind::Inside);
-    if open{p.rect_filled(Rect::from_min_size(rect.min+vec2(1.,8.),vec2(3.,rect.height()-16.)),1,ACCENT);}
+    let top=mix(if open{mix(tokens.color(BG_300),tokens.color(ACCENT),0.12)}else{tokens.color(BG_200)},tokens.color(BG_300),h*0.65);
+    let bottom=mix(tokens.color(BG_100),tokens.color(BG_200),h*0.65);
+    vertical_fill(p,rect,tokens.radius as f32,|v|mix(top,bottom,v));
+    p.rect_stroke(rect,tokens.radius,Stroke::new(1.0_f32,mix(tokens.color(LINE),tokens.color(ACCENT_END),if open{0.65}else{h*0.7})),egui::StrokeKind::Inside);
+    if open{p.rect_filled(Rect::from_min_size(rect.min+vec2(1.,8.),vec2(3.,rect.height()-16.)),1,tokens.color(ACCENT));}
     let detail_font=font(11.,"semibold");
     let dw=text_width(ui,detail,detail_font.clone());
     p.text(pos2(rect.right()-34.,rect.center().y),Align2::RIGHT_CENTER,detail,detail_font,TEXT_MUTED);
     let f=font(if major{16.}else{14.},"semibold");
-    let name=fit(ui,title,f.clone(),(rect.width()-dw-61.).max(20.));
-    p.text(pos2(rect.left()+14.,rect.center().y),Align2::LEFT_CENTER,name,f,if major{ACCENT}else{TEXT});
-    vice_chevron(p,pos2(rect.right()-16.,rect.center().y),open,ACCENT);
-    feedback.finish(p,rect,RADIUS_MD as f32,ACCENT);
+    super::tree::folder(p,pos2(rect.left()+22.,rect.center().y),phase,mix(TEXT_MUTED,tokens.accent,phase));
+    let name=fit(ui,title,f.clone(),(rect.width()-dw-86.).max(20.));
+    p.text(pos2(rect.left()+40.,rect.center().y),Align2::LEFT_CENTER,name,f,if major{tokens.color(ACCENT)}else{TEXT});
+    super::tree::chevron(p,pos2(rect.right()-16.,rect.center().y),phase,tokens.color(ACCENT));
+    feedback.finish(p,rect,tokens.radius as f32,tokens.color(ACCENT));
     hand(ui,&response);
+    response.widget_info(||egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel,ui.is_enabled()&&!force_open,open,title));
     response.on_hover_text(title);
-    state.show_body_unindented(ui,body).map(|r|r.inner)
+    state.show_body_unindented(ui,|ui|ui.add_enabled_ui(open,body).inner).map(|r|r.inner)
 }
 
 /// True three-state choice: equal height, gradient active segment, and
 /// the original launcher focus/hover/press states.
 pub fn vice_segments(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selected:usize)->Option<usize>{
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let id=ui.id().with(salt);
     let width=ui.available_width().max(1.);
     let (rect,_)=ui.allocate_exact_size(vec2(width,CONTROL),Sense::hover());
-    ui.painter().rect_filled(rect,RADIUS_LG,FIELD);
-    ui.painter().rect_stroke(rect,RADIUS_LG,Stroke::new(1.0_f32,LINE),egui::StrokeKind::Inside);
+    ui.painter().rect_filled(rect,RADIUS_LG,tokens.color(FIELD));
+    ui.painter().rect_stroke(rect,RADIUS_LG,Stroke::new(1.0_f32,tokens.color(LINE)),egui::StrokeKind::Inside);
     let inner=rect.shrink(3.);
     let gap=4.;
     let cell=((inner.width()-gap*(labels.len().saturating_sub(1)) as f32)/labels.len().max(1) as f32).max(1.);
     let mut picked=None;
     for (i,label) in labels.iter().enumerate(){
         let r=Rect::from_min_size(pos2(inner.left()+i as f32*(cell+gap),inner.top()),vec2(cell,inner.height()));
-        if button_font(ui,r,id.with(i),label,if i==selected{Kind::Primary}else{Kind::Secondary},ui.is_enabled(),None,font(12.5,"semibold"),0.){picked=Some(i);}
+        if choice_button(ui,r,id.with(i),label,i==selected,ui.is_enabled(),font(12.5,"semibold"))&&i!=selected{picked=Some(i);}
     }
     picked
 }
@@ -114,6 +113,7 @@ pub fn vice_segments(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selec
 /// Dropdown uses a native egui popup for clipping, outside-click and Escape,
 /// while the trigger and all choices share Sunward's gradient renderer.
 pub fn vice_select(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selected:usize)->Option<usize>{
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let id=ui.id().with(salt);
     let popup=id.with("popup");
     let (rect,response)=ui.allocate_exact_size(vec2(ui.available_width().min(360.).max(1.),38.),Sense::click());
@@ -130,17 +130,16 @@ pub fn vice_select(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selecte
     let f=fit_font(ui,label,font(13.,"semibold"),(visual.width()-42.).max(1.),10.);
     p.text(pos2(visual.left()+13.,visual.center().y),Align2::LEFT_CENTER,fit(ui,label,f.clone(),(visual.width()-42.).max(1.)),f,TEXT);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button,enabled,label));
-    let phase=crate::motion::boolean(ui.ctx(),id.with("chevron"),open,0.12);
-    let c=pos2(visual.right()-18.,visual.center().y);
-    let dy=2.*(1.-2.*phase);
-    p.add(egui::Shape::line(vec![c+vec2(-4.,-dy),c+vec2(0.,dy),c+vec2(4.,-dy)],Stroke::new(1.5_f32,SUNSET_PEACH)));
+    let phase=adaptive::dropdown_phase(ui.ctx(),id.with("chevron"),open);
+    adaptive::dropdown_arrow(p,pos2(visual.right()-18.,visual.center().y),phase,tokens.primary_mid);
     hand(ui,&response);
     let global=ui.ctx().layer_transform_to_global(ui.layer_id()).map_or(rect,|t|t*rect);
     let below=ui.ctx().screen_rect().bottom()-global.bottom();
     let direction=if below<((labels.len().min(8) as f32)*38.+12.){egui::AboveOrBelow::Above}else{egui::AboveOrBelow::Below};
     let mut picked=None;
     egui::popup::popup_above_or_below_widget(ui,popup,&response,direction,egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui|{
-        ui.style_mut().visuals=vice_visuals();
+        ui.style_mut().visuals=crate::providers::theme_provider::visuals_for(ui.ctx());
+        ui.set_opacity(crate::motion::opacity(phase));
         egui::ScrollArea::vertical().max_height(310.).auto_shrink([false,true]).show(ui,|ui|{
             ui.spacing_mut().item_spacing.y=4.;
             for (i,label) in labels.iter().enumerate(){
@@ -149,7 +148,7 @@ pub fn vice_select(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selecte
                 let clicked=crate::pad_nav::clicked(ui,&response,ui.is_enabled());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel,ui.is_enabled(),on,label));
                 let feedback=Feedback::read(ui,&response,ui.is_enabled(),clicked);
-                paint_menu_choice(ui,ui.painter(),feedback.rect(r),feedback,label,on);
+                paint_menu_choice(ui,ui.painter(),feedback.rect(r),feedback,response.id,label,on);
                 if ui.is_enabled(){hand(ui,&response);}
                 response.on_hover_text(label);
                 if clicked {picked=Some(i);ui.memory_mut(|m|m.close_popup());}
@@ -161,11 +160,12 @@ pub fn vice_select(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selecte
 
 /// A reusable warning callout, distinct from ordinary parameter descriptions.
 pub fn vice_warning(ui:&mut Ui,title:&str,body:&str,status:&str,active:bool) {
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let ink=if active{DANGER}else{WARNING};
-    let fill=mix(BG_100,ink,if active{0.14}else{0.07});
+    let fill=mix(tokens.color(BG_100),ink,if active{0.14}else{0.07});
     let width=(ui.available_width()-24.).max(20.);
     let frame=egui::Frame::new().fill(fill).stroke(Stroke::new(if active{1.5_f32}else{1.0_f32},fade(ink,0.9)))
-        .corner_radius(RADIUS_MD).inner_margin(11);
+        .corner_radius(tokens.radius).inner_margin(11);
     let out=frame.show(ui,|ui|{
         ui.set_min_width(width);
         ui.horizontal(|ui|{
@@ -178,7 +178,7 @@ pub fn vice_warning(ui:&mut Ui,title:&str,body:&str,status:&str,active:bool) {
     });
     let rect=out.response.rect;
     let p=ui.painter();
-    p.rect_stroke(rect.expand(2.),RADIUS_MD+2,Stroke::new(1.0_f32,fade(ink,0.25)),egui::StrokeKind::Outside);
+    p.rect_stroke(rect.expand(2.),tokens.radius+2,Stroke::new(1.0_f32,fade(ink,0.25)),egui::StrokeKind::Outside);
     vertical_fill(p,Rect::from_min_max(rect.min+vec2(2.,7.),pos2(rect.left()+5.,rect.bottom()-7.)),2.,|t|mix(WARNING,ink,t));
 }
 
@@ -195,6 +195,7 @@ fn scroll_thumb(track: Rect, viewport: f32, content: f32, offset: f32) -> Rect {
 /// Shared Vice City rail. Wheel and controller scroll the content, track
 /// clicks seek, and dragging the thumb retains the grab point.
 pub fn vice_scroll(ui: &Ui, view: Rect, id: egui::Id, content: f32, mut offset: f32) -> f32 {
+    let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let max = (content - view.height()).max(0.);
     if !view.is_positive() || max <= 0. {
         ui.ctx().data_mut(|d| d.remove::<f32>(id.with("grab")));
@@ -232,11 +233,11 @@ pub fn vice_scroll(ui: &Ui, view: Rect, id: egui::Id, content: f32, mut offset: 
     if response.hovered()||response.dragged(){ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);}
     let thumb=scroll_thumb(track,view.height(),content,offset);
     let painter=ui.painter().with_clip_rect(ui.clip_rect().intersect(view));
-    painter.rect_filled(track,5,FIELD);
-    painter.rect_stroke(track,5,Stroke::new(1.0_f32,LINE),egui::StrokeKind::Inside);
-    let (a,b)=if pressed||response.hovered(){(ACCENT_FILL_HOVER,ACCENT_END_HOVER)}else{(ACCENT_FILL,ACCENT_END)};
+    painter.rect_filled(track,5,tokens.color(FIELD));
+    painter.rect_stroke(track,5,Stroke::new(1.0_f32,tokens.color(LINE)),egui::StrokeKind::Inside);
+    let (a,b)=if pressed||response.hovered(){(ACCENT_FILL_HOVER,tokens.color(ACCENT_END_HOVER))}else{(tokens.color(ACCENT_FILL),tokens.color(ACCENT_END))};
     vertical_fill(&painter,thumb,5.,|t|mix(a,b,t));
-    painter.rect_stroke(thumb,5,Stroke::new(1.0_f32,fade(ACCENT,0.75)),egui::StrokeKind::Inside);
+    painter.rect_stroke(thumb,5,Stroke::new(1.0_f32,fade(tokens.color(ACCENT),0.75)),egui::StrokeKind::Inside);
     offset
 }
 

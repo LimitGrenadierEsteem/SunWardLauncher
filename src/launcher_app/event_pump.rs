@@ -40,8 +40,9 @@ impl Launcher {
             AppCommand::RestartIntoUpdate => self.restart_into_update(ctx),
             AppCommand::ProbeTranslator => {
                 let (tx, exe) = (self.tx.clone(), runtime::scarlett_exe());
+                let provider = self.providers.runtime.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send(Message::Translator(None, firstrun::fingerprint(&exe)));
+                    let _ = tx.send(Message::Translator(None, provider.fingerprint(&exe)));
                 });
             }
             AppCommand::UseFolder { path, verify } => {
@@ -67,18 +68,37 @@ impl Launcher {
         // complete file and a bounded newest tail; drain that tail on resuming.
         self.drain_play_output();
         if self.journal.is_none_or(|(t, _)| t.elapsed().as_secs() >= 2) {
-            let len = if self.game_ok { game::journal_len(std::path::Path::new(&self.config.game_path)) } else { None };
+            let len = if self.game_ok { self.providers.files.journal_len(std::path::Path::new(&self.config.game_path)) } else { None };
             self.journal = Some((Instant::now(), len));
         }
         if self.cache_free.is_none_or(|(t, _)| t.elapsed().as_secs() >= 3) {
-            self.cache_free = Some((Instant::now(), game::free_space(std::path::Path::new(self.config.cache_dir.trim()))));
+            self.cache_free = Some((Instant::now(), self.providers.files.free_space(std::path::Path::new(self.config.cache_dir.trim()))));
         }
+        use crate::providers::web::events::Event;
+        for event in self.provider_events.drain() {
+            match event {
+                Event::ConfigChanged(change) => {
+                    self.config_revision = self.config_revision.max(change.revision);
+                }
+                Event::ResyncRequired => {
+                    // Views already read provider snapshots on demand; recover
+                    // the latest committed local revision after queue overflow.
+                    self.config_revision = self.settings_state.revision();
+                }
+                Event::UiStateChanged(_) => continue,
+                Event::CatalogChanged | Event::AccountChanged | Event::CloudConfigChanged => {}
+            }
+            ctx.request_repaint();
+        }
+        let mut native_changed = false;
         while let Ok(message) = self.rx.try_recv() {
+            native_changed = true;
             for command in self.handle_message(message) {
                 self.execute_app_command(command, ctx);
             }
             ctx.request_repaint();
         }
+        if native_changed { self.ui_state.invalidate_native(); }
     }
 
     fn handle_message(&mut self, message: Message) -> Vec<AppCommand> {

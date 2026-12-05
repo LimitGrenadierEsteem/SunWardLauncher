@@ -2,7 +2,7 @@ use super::*;
 
 impl Launcher {
     pub fn hardware_report(&mut self, ctx: &egui::Context) {
-        let sys = report::system();
+        let sys = self.providers.hardware.system();
         // A launcher opened after the run has no live log: the last run's log then (#170).
         let lines: Vec<String> = if let Some(crash) = &self.diagnostics.crash_log { crash.text.lines().map(str::to_owned).collect() } else if self.logs.is_empty() { self.last_log.clone() } else { self.logs.iter().map(|(t, _)| t.clone()).collect() };
         let tail = lines[lines.len().saturating_sub(200)..].join("\n");

@@ -8,7 +8,7 @@ impl Launcher {
         let tw = layout.tw;
                 layout.heading(p, "Setup", "What the runtime needs is put in place. Nothing else on your PC is changed.", &mut y);
                 if self.wizard.setup_notes.is_empty() && self.game_complete() && self.engine_ready() && !self.engine_selection_locked() && !self.verify_busy && !self.folder_busy {
-                    self.run_setup();
+                    self.dispatch(crate::providers::commands::Command::RunSetup);
                 }
                 for (i, (ok, n)) in self.wizard.setup_notes.iter().enumerate() {
                     let yy = y + i as f32 * 24.;
@@ -20,9 +20,9 @@ impl Launcher {
                     layout.line(ui, p, y + self.wizard.setup_notes.len() as f32 * 24. + 8., &self.runtime.runtime_note.clone(), DANGER);
                 }
                 if button(ui, next, "wz-next2", "Prepare", Kind::Primary, ok, Some(Icon::Chevron)) {
-                    self.wizard.step = 3;
+                    self.dispatch(crate::providers::commands::Command::WizardStep(3));
                     if !self.shader_preparation_ready() && self.running.is_none() {
-                        self.start(RunKind::Precompile);
+                        self.dispatch(crate::providers::commands::Command::PrepareShaders);
                     }
             }
     }

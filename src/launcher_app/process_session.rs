@@ -45,7 +45,7 @@ impl Launcher {
             let low = if kind == RunKind::Play && !self.config.tuning.friendly { 0 } else { 0x0000_4000 };
             cmd.creation_flags(0x0800_0000 | low);
         }
-        let mut child = match cmd.spawn() {
+        let mut child = match self.providers.runtime.spawn(&mut cmd) {
             Ok(c) => c,
             Err(e) => {
                 Self::session_event(event_path.as_deref(), serde_json::json!({

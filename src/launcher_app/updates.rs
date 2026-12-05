@@ -4,8 +4,9 @@ impl Launcher {
     pub fn check_update(&mut self) {
         self.updates.update_note = "Checking for updates…".into();
         let tx = self.tx.clone();
+        let provider = self.providers.updates.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Message::UpdateFound(update::check()));
+            let _ = tx.send(Message::UpdateFound(provider.check()));
         });
     }
 
@@ -16,9 +17,10 @@ impl Launcher {
         self.updates.update_busy = true;
         self.updates.update_note = "Downloading…".into();
         let tx = self.tx.clone();
+        let provider = self.providers.updates.clone();
         std::thread::spawn(move || {
             let ptx = tx.clone();
-            let r = update::download(&rel, &move |got, total| {
+            let r = provider.download(&rel, &move |got, total| {
                 let _ = ptx.send(Message::UpdateProgress(got, total));
             });
             let _ = tx.send(Message::UpdateDone(r.map(|_| rel.version.clone())));
@@ -27,7 +29,7 @@ impl Launcher {
 
     /// "Update now": downloads the update if needed, then restarts into it.
     pub fn update_now(&mut self, ctx: &egui::Context) {
-        if update::staged().is_some() {
+        if self.providers.updates.staged().is_some() {
             self.restart_into_update(ctx);
         } else {
             self.updates.restart_after_update = true;
@@ -53,8 +55,9 @@ impl Launcher {
 
     pub fn unpack_runtime(&self) {
         let tx = self.tx.clone();
+        let provider = self.providers.runtime.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Message::RuntimeReady(runtime::locate()));
+            let _ = tx.send(Message::RuntimeReady(provider.locate()));
         });
     }
 }

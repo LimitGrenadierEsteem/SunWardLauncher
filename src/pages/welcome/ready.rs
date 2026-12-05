@@ -20,18 +20,16 @@ impl Launcher {
                     p.text(pos2(x + 90., y + i as f32 * 24.), Align2::LEFT_TOP, fit(ui, v, font(13., "regular"), body.width() - 380.), font(13., "regular"), TEXT);
                 }
                 if button(ui, back, "wz-back4", "Back", Kind::Secondary, true, None) {
-                    self.wizard.step = 3;
+                    self.dispatch(crate::providers::commands::Command::WizardStep(3));
                 }
                 if button_font(ui, next, "wz-play", "PLAY", Kind::Primary, self.game_ok && self.engine_ready(), Some(Icon::Play), font(15., "black"), 2.) {
-                    self.config.wizard_done = true;
-                    self.save();
-                    self.go(Page::Play);
-                    self.start_selected_game(false);
+                    self.dispatch(crate::providers::commands::Command::FinishWizard);
+                    self.dispatch(crate::providers::commands::Command::Navigate(Page::Play));
+                    self.dispatch(crate::providers::commands::Command::Play { skip_preparation: false });
                 }
                 if link(ui, pos2(next.center().x, next.max.y + 4.), Align2::CENTER_TOP, "wz-finish", "finish without playing") {
-                    self.config.wizard_done = true;
-                    self.save();
-                    self.go(Page::Play);
+                    self.dispatch(crate::providers::commands::Command::FinishWizard);
+                    self.dispatch(crate::providers::commands::Command::Navigate(Page::Play));
                 }
     }
 }

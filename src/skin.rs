@@ -123,6 +123,11 @@ fn scrim(rect: Rect) -> egui::Mesh {
 }
 
 pub fn background(ui: &mut Ui, artwork: &egui::TextureHandle, rect: Rect) {
+    let palette = crate::providers::theme_provider::palette(ui.ctx());
+    if !palette.artwork {
+        ui.painter().rect_filled(rect, 0, palette.background);
+        return;
+    }
     let [iw, ih] = artwork.size();
     let scale = (rect.width() / iw as f32).max(rect.height() / ih as f32);
     let uv = Rect::from_min_max(

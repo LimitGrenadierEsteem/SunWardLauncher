@@ -143,6 +143,7 @@ impl Launcher {
     }
 
     pub(super) fn advanced_launch_panel(&mut self, ui: &mut Ui, w: f32, busy: bool) {
+        let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let lang = self.config.language;
         let cli = CLI_OVERRIDES.get_or_init(|| crate::advanced_launch::cli_overrides(std::env::args().skip(1)));
         let instrument = crate::ui_profile::spans_enabled();
@@ -154,13 +155,14 @@ impl Launcher {
             vice_warning(ui, translate("advanced.COPY_MODE.warning.title"), translate("advanced.COPY_MODE.warning.body"), translate("advanced.COPY_MODE.warning.active"), true);
         }
 
-        let configured = self.config.advanced_launch.len();
+        let model=self.editor_view_model();
+        let configured=model.overrides.len();
         let qa_expand = (self.shot.is_some() || crate::ui_profile::enabled()) && *EXPAND_ADVANCED.get_or_init(|| {
             std::env::args().any(|arg| arg == "--expand-advanced" || arg == "--advanced-scroll-bottom")
         });
 
-        egui::Frame::new().fill(BG_100).stroke(Stroke::new(1.0_f32, LINE))
-            .corner_radius(RADIUS_LG).inner_margin(12).show(ui, |ui| {
+        egui::Frame::new().fill(paint_tokens.color(BG_100)).stroke(Stroke::new(1.0_f32, paint_tokens.color(LINE)))
+            .corner_radius(paint_tokens.large_radius()).inner_margin(12).show(ui, |ui| {
                 ui.set_max_width((w - 24.).max(100.));
                 ui.set_min_width((w - 24.).max(100.));
                 let header = lang.tr("Advanced launch configuration", "Расширенная конфигурация запуска");
@@ -188,11 +190,10 @@ impl Launcher {
                             || item.title_lower.contains(&query)
                             || item.help_lower.contains(&query)
                     };
-                    let mut changed = false;
+                    let mut edits=Vec::new();
                     ui.add_enabled_ui(!busy, |ui| {
                         if vice_action(ui, "reset-advanced", lang.tr("Reset all overrides", "Сбросить все переопределения"), Kind::Secondary, 270., Some(Icon::Refresh)) {
-                            self.config.advanced_launch.clear();
-                            changed = true;
+                            edits.push(crate::providers::bindings::Edit::ResetOverrides);
                         }
 
                         let mut found = 0;
@@ -202,8 +203,8 @@ impl Launcher {
                             if count == 0 { continue; }
                             found += count;
                             ui.push_id(*group, |ui| {
-                                egui::Frame::new().fill(BG_200).stroke(Stroke::new(1.0_f32, LINE))
-                                    .corner_radius(RADIUS_MD).inner_margin(9).show(ui, |ui| {
+                                egui::Frame::new().fill(paint_tokens.color(BG_200)).stroke(Stroke::new(1.0_f32, paint_tokens.color(LINE)))
+                                    .corner_radius(paint_tokens.radius).inner_margin(9).show(ui, |ui| {
                                         vice_section(ui, *group, lang.group(group), &format!("{count:02}"),
                                             qa_expand && *group == "Submission / copy-back", !query.is_empty(), false, |ui| {
                                                 for (option_index, option) in crate::advanced_launch::OPTIONS.iter().enumerate()
@@ -212,15 +213,15 @@ impl Launcher {
                                                     let localized = &metadata[option_index];
                                                     ui.push_id(option.key, |ui| {
                                                         let _card = crate::ui_profile::span(instrument, crate::ui_profile::Span::Card);
-                                                        let old = self.config.advanced_launch.get(option.key).map(String::as_str).unwrap_or("");
+                                                        let old = model.overrides.get(option.key).map(String::as_str).unwrap_or("");
                                                         let mut chosen = old;
                                                         let cli_value = cli.as_ref().ok().and_then(|values| values.get(option.key));
-                                                        let edge = if !old.is_empty() { fade(ACCENT_END, 0.72) } else { LINE };
-                                                        egui::Frame::new().fill(BG_100).stroke(Stroke::new(1.0_f32, edge))
-                                                            .corner_radius(RADIUS_MD).inner_margin(11).show(ui, |ui| {
+                                                        let edge = if !old.is_empty() { fade(paint_tokens.color(ACCENT_END), 0.72) } else { paint_tokens.color(LINE) };
+                                                        egui::Frame::new().fill(paint_tokens.color(BG_100)).stroke(Stroke::new(1.0_f32, edge))
+                                                            .corner_radius(paint_tokens.radius).inner_margin(11).show(ui, |ui| {
                                                                 ui.set_min_width((ui.available_width() - 1.).max(0.));
                                                                 ui.label(egui::RichText::new(localized.title).font(font(14., "semibold")).color(TEXT));
-                                                                ui.label(egui::RichText::new(option.key).monospace().size(10.5).color(ACCENT));
+                                                                ui.label(egui::RichText::new(option.key).monospace().size(10.5).color(paint_tokens.color(ACCENT)));
                                                                 if let Some((notice, unsupported)) = self.capability_notice(&[option.key]) {
                                                                     ui.add(egui::Label::new(egui::RichText::new(notice).size(11.).color(if unsupported { WARNING } else { TEXT_FAINT })).wrap());
                                                                 }
@@ -256,12 +257,7 @@ impl Launcher {
                                                                 }
                                                             });
                                                         if chosen != old {
-                                                            if chosen.is_empty() {
-                                                                self.config.advanced_launch.remove(option.key);
-                                                            } else {
-                                                                self.config.advanced_launch.insert(option.key.into(), chosen.to_owned());
-                                                            }
-                                                            changed = true;
+                                                            edits.push(crate::providers::bindings::Edit::Override(option.key,(!chosen.is_empty()).then(||chosen.to_owned())));
                                                         }
                                                     });
                                                 }
@@ -271,10 +267,10 @@ impl Launcher {
                         }
                         if found == 0 { ui.label(lang.tr("No matching parameters", "Параметры не найдены")); }
                     });
-                    if changed { self.save(); ui.ctx().request_repaint(); }
+                    for edit in edits {self.edit(edit);}
 
                     if vice_action(ui, "copy-advanced", lang.tr("Copy launcher arguments", "Копировать аргументы запуска"), Kind::Primary, 280., None) {
-                        let args = self.config.advanced_launch.iter().map(|(key, value)| format!("--sunward-env={key}={value}")).collect::<Vec<_>>().join(" ");
+                        let args = self.editor_view_model().overrides.iter().map(|(key, value)| format!("--sunward-env={key}={value}")).collect::<Vec<_>>().join(" ");
                         ui.ctx().copy_text(args);
                     }
                     ui.add(egui::Label::new(egui::RichText::new(lang.tr(

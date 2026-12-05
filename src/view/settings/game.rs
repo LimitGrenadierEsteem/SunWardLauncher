@@ -5,28 +5,19 @@ use crate::{game, saves, GAME_EXE};
 use eframe::egui::{self, pos2, vec2, Align2, Rect, Ui};
 
 impl Launcher {
-    pub(super) fn settings_game(&mut self, ui: &mut Ui, view: Rect) {
-        self.fixed_section_body(
-            ui,
-            view,
-            egui::Id::new(("settings-fixed-scroll", "game", 2)),
-            Self::game_settings_body,
-        );
-    }
-
-    fn game_settings_body(&mut self, ui: &mut Ui, c: Rect) {
-        // Put the most frequent action first. Long engine and save settings
-        // follow with the common draggable scrollbar.
-        let top = self.game_folder_settings(ui, c);
-        let engine = c.translate(vec2(0., top - c.top()));
-        let shift = self.game_engine_settings(ui, engine);
-        self.page_bottom = self.game_save_settings(ui, c, top + shift);
+    pub(in crate::view) fn game_settings_block(&mut self,block:crate::providers::presentation::BlockId,ui:&mut Ui,c:Rect)->f32{
+        use crate::providers::presentation::BlockId::*;
+        match block{
+            GameFolder=>self.game_folder_settings(ui,c),
+            GameEngine=>c.top()+self.game_engine_settings(ui,c),
+            GameSaves=>self.game_save_settings(ui,c,c.top()),
+            _=>unreachable!()
+        }
     }
 
     fn game_engine_settings(&mut self, ui: &mut Ui, c: Rect) -> f32 {
         let p = ui.painter().clone();
         // ---- engine and World settings
-        caption(&p, pos2(c.min.x, c.min.y), Align2::LEFT_TOP, "Engine");
         let w = c.width().min(640.);
         let row_at = |i: usize| {
             Rect::from_min_size(pos2(c.min.x, c.min.y + 28. + i as f32 * 62.), vec2(w, 54.))
@@ -62,7 +53,6 @@ impl Launcher {
                 notice.map(|_| *sub),
             );
         }
-        let mut changed = false;
         let r = row_at(0);
         let manage = Rect::from_center_size(pos2(r.max.x - 104., r.center().y), vec2(186., 40.));
         if button(
@@ -74,37 +64,21 @@ impl Launcher {
             !self.engine_selection_locked(),
             Some(Icon::Server),
         ) {
-            self.open_engine_picker();
+            self.dispatch(crate::providers::commands::Command::OpenEnginePicker);
         }
+        use crate::providers::ui_schema::ToggleSetting;
         let toggles = [
-            (1, "rt", &mut self.config.raytracing),
-            (2, "fb", &mut self.config.fallback_light),
-            (3, "dbg", &mut self.config.debug_view),
+            (1, "rt", ToggleSetting::RayTracing, idle && world),
+            (2, "fb", ToggleSetting::FallbackLight, idle && world),
+            (3, "dbg", ToggleSetting::DebugView, idle && world),
+            (4, "auto-menu-game", ToggleSetting::AutoMenu, idle),
         ];
-        for (index, id, value) in toggles {
+        for (index, id, setting, enabled) in toggles {
             let r = row_at(index);
-            changed |= switch_enabled(
-                ui,
-                Rect::from_center_size(pos2(r.max.x - 44., r.center().y), vec2(40., 24.)),
-                id,
-                value,
-                idle && world,
-            );
-        }
-        let mut auto = self.config.auto_menu;
-        let r = row_at(4);
-        if switch_enabled(
-            ui,
-            Rect::from_center_size(pos2(r.max.x - 44., r.center().y), vec2(40., 24.)),
-            "auto-menu-game",
-            &mut auto,
-            idle,
-        ) {
-            self.config.auto_menu = auto;
-            changed = true;
-        }
-        if changed {
-            self.save();
+            let mut value = self.editor_view_model().toggle(setting);
+            if crate::providers::components::ComponentRegistry::toggle(ui, Rect::from_center_size(pos2(r.max.x - 44., r.center().y), vec2(40., 24.)), id, &mut value, enabled) {
+                self.dispatch(crate::providers::commands::Command::SetToggle(setting,value));
+            }
         }
         p.text(
             pos2(c.min.x, row_at(4).max.y + 10.),
@@ -118,7 +92,6 @@ impl Launcher {
 
     fn game_folder_settings(&mut self, ui: &mut Ui, c: Rect) -> f32 {
         let p = ui.painter().clone();
-        caption(&p, pos2(c.min.x, c.min.y), Align2::LEFT_TOP, "Game folder");
         p.text(
             pos2(c.min.x, c.min.y + 20.),
             Align2::LEFT_TOP,
@@ -161,7 +134,7 @@ impl Launcher {
             folder_editable,
             None,
         ) {
-            self.pick_folder();
+            self.dispatch(crate::providers::commands::Command::PickGameFolder);
         }
         if button(
             ui,
@@ -172,7 +145,7 @@ impl Launcher {
             folder_editable,
             Some(Icon::Check),
         ) {
-            self.use_folder(std::path::PathBuf::from(self.game_edit.trim()));
+            self.dispatch(crate::providers::commands::Command::UseFolder(std::path::PathBuf::from(self.game_edit.trim())));
         }
         let lang = self.config.language;
         if button(
@@ -186,7 +159,7 @@ impl Launcher {
         ) {
             self.game_edit = self.config.game_path.clone();
             if self.game_ok {
-                self.use_recent_game_folder(std::path::PathBuf::from(&self.config.game_path));
+                self.dispatch(crate::providers::commands::Command::UseRecentFolder(std::path::PathBuf::from(&self.config.game_path)));
             }
         }
         let (note, ok) = self.folder_note.clone();
@@ -247,7 +220,7 @@ impl Launcher {
             });
         }
         if let Some(path) = picked {
-            self.use_recent_game_folder(std::path::PathBuf::from(path));
+            self.dispatch(crate::providers::commands::Command::UseRecentFolder(std::path::PathBuf::from(path)));
         }
         if button(
             ui,
@@ -258,7 +231,7 @@ impl Launcher {
             folder_editable,
             Some(Icon::Close),
         ) {
-            self.clear_game_folder_history();
+            self.dispatch(crate::providers::commands::Command::ClearFolderHistory);
         }
         row.bottom() + 26.
     }
@@ -272,7 +245,6 @@ impl Launcher {
         } else {
             None
         };
-        caption(&p, pos2(c.min.x, top), Align2::LEFT_TOP, "Saves");
         let shown = match &data {
             Some(d) => fit_end(
                 ui,
@@ -312,7 +284,7 @@ impl Launcher {
             data.is_some() && self.running.is_none(),
             Some(Icon::Download),
         ) {
-            self.save_note = self.backup_saves().unwrap_or_default();
+            self.dispatch(crate::providers::commands::Command::BackupLocalSaves);
         }
         p.text(
             pos2(c.min.x, sy + CONTROL + 12.),

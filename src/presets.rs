@@ -7,7 +7,7 @@ pub const STABLE: &str = "stable";
 pub const EXPERIMENTAL: &str = "experimental";
 pub const CUSTOM: &str = "custom";
 pub const LOOK: &str = "look";
-pub const ALL: [&str; 4] = [STABLE, LOOK, EXPERIMENTAL, CUSTOM];
+pub const ALL: [&str; 4] = [PRESETS[0].id, PRESETS[1].id, PRESETS[2].id, PRESETS[3].id];
 
 /// Look (opt-in, not part of Stable): Stable plus the picture fixes (`SCARLETT_LOOK`: ambient light
 /// in dark rooms, texture and colour fixes, faces, boats that float) and the more accurate shader
@@ -99,23 +99,23 @@ pub const EXPERIMENTAL_OFF: [(&str, &str); 6] = [
     ("SCARLETT_EARLY_PIPELINES=0", "diagnostic only"),
 ];
 
-pub fn label(preset: &str) -> &'static str {
-    match preset {
-        EXPERIMENTAL => "Experimental",
-        LOOK => "Look",
-        CUSTOM => "Custom",
-        _ => "Stable",
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetMode { Stable, Look, Experimental, Custom }
+pub struct PresetSpec {
+    pub id: &'static str, pub label: &'static str, pub blurb: &'static str,
+    pub mode: PresetMode, pub separate_cache: bool,
 }
-
-pub fn blurb(preset: &str) -> &'static str {
-    match preset {
-        EXPERIMENTAL => "Stable plus unproven switches: loading frames without the frame wait (SCARLETT_LOAD_UNPACED), boot read-ahead (SCARLETT_PREFETCH), pipeline list recording (SCARLETT_PIPELINE_BOOK), and indirect keep and tabled skip frames where supported. Booted cleanly, load gain not proven. Own cache.",
-        LOOK => "Stable plus the picture fixes (SCARLETT_LOOK) and the shader translation fixes (SCARLETT_SHADER_FIXES) where supported by the selected runtime. Not measured yet.",
-        CUSTOM => "Stable plus your World options from Settings, Game (console profile, ray tracing; stand-in light and debug view depend on runtime support).",
-        _ => "The engine's default setup: full picture (ambient and sky light, complete textures), threaded submissions, buffers kept on the card, the upscaler's network in card memory, no save-folder retry wait.",
-    }
+pub const PRESETS: [PresetSpec; 4] = [
+    PresetSpec { id: STABLE, label: "Stable", blurb: "The engine's default setup: full picture (ambient and sky light, complete textures), threaded submissions, buffers kept on the card, the upscaler's network in card memory, no save-folder retry wait.", mode: PresetMode::Stable, separate_cache: false },
+    PresetSpec { id: LOOK, label: "Look", blurb: "Stable plus the picture fixes (SCARLETT_LOOK) and the shader translation fixes (SCARLETT_SHADER_FIXES) where supported by the selected runtime. Not measured yet.", mode: PresetMode::Look, separate_cache: false },
+    PresetSpec { id: EXPERIMENTAL, label: "Experimental", blurb: "Stable plus unproven switches: loading frames without the frame wait (SCARLETT_LOAD_UNPACED), boot read-ahead (SCARLETT_PREFETCH), pipeline list recording (SCARLETT_PIPELINE_BOOK), and indirect keep and tabled skip frames where supported. Booted cleanly, load gain not proven. Own cache.", mode: PresetMode::Experimental, separate_cache: true },
+    PresetSpec { id: CUSTOM, label: "Custom", blurb: "Stable plus your World options from Settings, Game (console profile, ray tracing; stand-in light and debug view depend on runtime support).", mode: PresetMode::Custom, separate_cache: false },
+];
+pub fn spec(preset: &str) -> &'static PresetSpec {
+    PRESETS.iter().find(|p| p.id == preset).unwrap_or(&PRESETS[0])
 }
+pub fn label(preset: &str) -> &'static str { spec(preset).label }
+pub fn blurb(preset: &str) -> &'static str { spec(preset).blurb }
 
 /// Exactly play.ps1's environment for a plain run (no -Old and no other switch): game, cache,
 /// slot, upscaler, watchdog, relay, pipeline wait, log level, precise syncs, then C1.
@@ -152,7 +152,7 @@ pub fn experimental_env(game: &Path, scarlett_cache: &Path) -> Vec<(&'static str
 /// The cache a preset uses: Experimental gets its own folder (fx-cand2's cache key includes
 /// every switch the translator reads).
 pub fn cache_for(preset: &str, base: &Path) -> std::path::PathBuf {
-    if preset == EXPERIMENTAL {
+    if spec(preset).separate_cache {
         let name = base.file_name().map(|n| format!("{}-experimental", n.to_string_lossy())).unwrap_or_else(|| "experimental".into());
         base.with_file_name(name)
     } else {

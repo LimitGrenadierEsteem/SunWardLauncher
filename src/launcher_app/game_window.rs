@@ -124,7 +124,7 @@ impl Launcher {
             }
             play_visibility::Action::None => {}
         }
-        let id = egui::Id::new("crash-prompt");
+        let id = egui::Id::new(crate::providers::modals::spec(crate::providers::modals::ModalId::Crash).key);
         if !self.diagnostics.crash_prompt || playing {
             notification::reset(ctx, id);
             return;
