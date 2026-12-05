@@ -1,0 +1,43 @@
+[package]
+name = "scarlettport-launcher"
+version = "12.11.9"
+edition = "2021"
+default-run = "PlayGTAVI"
+description = "Sunward PC desktop launcher"
+repository = "https://github.com/LimitGrenadierEsteem/SunWardLauncher.git"
+homepage = "https://github.com/LesterCorvus/SunWard"
+license = "MIT"
+
+[[bin]]
+name = "PlayGTAVI"
+path = "src/main.rs"
+
+[[bin]]
+name = "SunwardBenchmark"
+path = "src/benchmark_main.rs"
+
+[dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["glow", "default_fonts"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+sha2 = "0.10"
+rfd = "0.15"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_LibraryLoader"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+# Optimize the desktop executable for distribution size while preserving
+# unwind handling (the tray's native callback catches Rust panics).
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
+debug = 0
+strip = "symbols"
