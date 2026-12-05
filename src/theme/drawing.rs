@@ -344,7 +344,14 @@ pub fn vertical_fill(p: &egui::Painter, rect: Rect, radius: f32, color: impl Fn(
     p.add(egui::Shape::mesh(vertical_mesh(rect, radius, color)));
 }
 
+pub fn diagonal_fill(p: &egui::Painter, rect: Rect, radius: f32, color: impl Fn(f32) -> Color32) {
+    if !rect.is_positive() || !p.clip_rect().intersects(rect) { return; }
+    p.add(egui::Shape::mesh(gradient_mesh(rect, radius, 0.76, color)));
+}
 fn vertical_mesh(rect: Rect, radius: f32, color: impl Fn(f32) -> Color32) -> egui::Mesh {
+    gradient_mesh(rect, radius, 0., color)
+}
+fn gradient_mesh(rect: Rect, radius: f32, horizontal: f32, color: impl Fn(f32) -> Color32) -> egui::Mesh {
     let r = radius.clamp(0., rect.width().min(rect.height()) * 0.5);
     let mut mesh = egui::Mesh::default();
     let corners = [
@@ -360,7 +367,9 @@ fn vertical_mesh(rect: Rect, radius: f32, color: impl Fn(f32) -> Color32) -> egu
         for step in 0..=6 {
             let a = (start + step as f32 * 15.).to_radians();
             let v = centre + vec2(a.cos(), a.sin()) * r;
-            mesh.colored_vertex(v, color(((v.y - rect.min.y) / rect.height()).clamp(0., 1.)));
+            let x = ((v.x - rect.min.x) / rect.width()).clamp(0., 1.);
+            let y = ((v.y - rect.min.y) / rect.height()).clamp(0., 1.);
+            mesh.colored_vertex(v, color(x * horizontal + y * (1. - horizontal)));
         }
     }
     for i in 0..28 { mesh.add_triangle(0, 1 + i, 1 + (i + 1) % 28); }
@@ -397,6 +406,19 @@ mod mesh_tests {
             }
         }
         mesh
+    }
+
+    #[test]
+    fn sunset_diagonal_keeps_bounded_geometry() {
+        let r = Rect::from_min_size(pos2(0., 0.), vec2(600., 68.));
+        let m = gradient_mesh(r, 10., 0.76, |t| mix(SUNSET_CREAM, SUNSET_ROSE, t));
+        assert_eq!(m.vertices.len(), 29);
+        assert_eq!(m.indices.len(), 84);
+        assert!(m.indices.iter().all(|i| (*i as usize) < m.vertices.len()));
+        assert!(m.vertices.iter().all(|v| r.expand(0.01).contains(v.pos)));
+        let left = m.vertices.iter().min_by(|a,b| a.pos.x.total_cmp(&b.pos.x)).unwrap();
+        let right = m.vertices.iter().max_by(|a,b| a.pos.x.total_cmp(&b.pos.x)).unwrap();
+        assert!(left.color.g() > right.color.g());
     }
 
     #[test]

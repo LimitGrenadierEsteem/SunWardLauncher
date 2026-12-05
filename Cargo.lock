@@ -2241,7 +2241,7 @@ dependencies = [
 
 [[package]]
 name = "scarlettport-launcher"
-version = "12.11.9"
+version = "12.12.0"
 dependencies = [
  "eframe",
  "image",

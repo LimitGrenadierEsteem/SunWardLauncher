@@ -24,9 +24,12 @@ pub fn setting_row(
 ) {
     let title = crate::i18n::catalog::tr(title);
     let detail = crate::i18n::catalog::tr(detail);
-    let width = (rect.width() - 36.0 - controls_width).max(0.0);
+    let width = (rect.width() - 48.0 - controls_width).max(0.0);
     let p = ui.painter();
-    card(p, rect, LINE);
+    vertical_fill(p, rect, RADIUS_MD as f32, |t| mix(BG_200, BG_100, t));
+    p.rect_stroke(rect, RADIUS_MD, Stroke::new(1_f32, LINE), egui::StrokeKind::Inside);
+    let text_area = Rect::from_min_size(rect.min + vec2(18., 0.), vec2(width, rect.height()));
+    let p = p.with_clip_rect(text_area);
     p.text(
         pos2(rect.left() + 18.0, rect.center().y - 9.0),
         Align2::LEFT_CENTER,

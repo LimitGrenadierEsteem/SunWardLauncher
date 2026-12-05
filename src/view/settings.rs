@@ -189,7 +189,7 @@ impl Launcher {
                 .max_rect(c),
         );
         body.set_clip_rect(c.intersect(ui.clip_rect()));
-        body.set_opacity(0.65 + phase * 0.35);
+        body.set_opacity(0.80 + phase * 0.20);
         match self.settings_tab {
             0 => self.settings_game(&mut body, c),
             1 => self.settings_fixed_body(&mut body, c, "display", Self::settings_display),

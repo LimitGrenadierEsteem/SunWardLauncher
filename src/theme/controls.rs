@@ -97,9 +97,9 @@ pub fn text_field(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, value: &mut
     let p = ui.painter().clone();
     p.rect_filled(rect, RADIUS_MD, if enabled { mix(BG_100, BG_200, h * 0.5 + f * 0.25) } else { BG_100 });
     if f > 0. {
-        p.rect_stroke(rect.expand(2.), RADIUS_MD + 2, Stroke::new(3.0_f32, fade(ACCENT, 0.18 * f)), egui::StrokeKind::Middle);
+        p.rect_stroke(rect.expand(2.), RADIUS_MD + 2, Stroke::new(3.0_f32, fade(SUNSET_PEACH, 0.18 * f)), egui::StrokeKind::Middle);
     }
-    let border = mix(mix(LINE, LINE_HOVER, h), ACCENT, f);
+    let border = mix(mix(LINE, LINE_HOVER, h), FIELD_FOCUS, f);
     p.rect_stroke(rect, RADIUS_MD, Stroke::new(1.0 + f * 0.5, border), egui::StrokeKind::Inside);
     let mut left = rect.min.x + 14.;
     if let Some(i) = lead {
@@ -152,16 +152,21 @@ pub fn switch_enabled(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, on: &mu
     let p = ui.painter();
     let radius = rect.height() / 2.;
     let dim = |color| if enabled { color } else { mix(color, BG_100, 0.58) };
-    let top = dim(mix(mix(SECONDARY_TOP, BG_300, hover * 0.5), mix(ACCENT_FILL, ACCENT_FILL_HOVER, hover), t));
-    let bottom = dim(mix(SECONDARY_END, mix(ACCENT_END, ACCENT_END_HOVER, hover), t));
-    vertical_fill(p, rect, radius, |v| mix(top, bottom, v));
-    p.rect_stroke(rect, radius, Stroke::new(1.0_f32, dim(mix(LINE, ACCENT, t.max(hover * 0.7)))), egui::StrokeKind::Inside);
+    let top = dim(mix(mix(SECONDARY_TOP, BG_300, hover * 0.5), mix(SUNSET_PEACH, SUNSET_CREAM, hover), t));
+    let bottom = dim(mix(SECONDARY_END, mix(SUNSET_ROSE, ACCENT_END_HOVER, hover), t));
+    diagonal_fill(p, rect, radius, |v| mix(top, bottom, v));
+    p.rect_stroke(rect, radius, Stroke::new(1.0_f32, dim(mix(LINE, SUNSET_PEACH, t.max(hover * 0.7)))), egui::StrokeKind::Inside);
     let knob = egui::lerp(rect.min.x + radius..=rect.max.x - radius, t);
     let knob_radius = (radius - 4. - feedback.press * 1.2).max(1.);
     let center = pos2(knob, rect.center().y);
     p.circle_filled(center + vec2(0., 1.), knob_radius, Color32::from_black_alpha(65));
-    p.circle_filled(center, knob_radius, dim(mix(TEXT_MUTED, TEXT, t)));
-    feedback.finish(p, rect, radius, ACCENT);
+    p.circle_filled(center, knob_radius, dim(mix(TEXT_MUTED, PRIMARY_INK, t)));
+    if t > 0.72 && knob_radius > 4. {
+        let s = Stroke::new(1.4_f32, fade(SUNSET_CREAM, (t - 0.72) / 0.28));
+        p.line_segment([center + vec2(-3.,0.),center + vec2(-0.7,2.4)],s);
+        p.line_segment([center + vec2(-0.7,2.4),center + vec2(3.5,-2.8)],s);
+    }
+    feedback.finish(p, rect, radius, SUNSET_ROSE);
     if enabled { hand(ui, &r); }
     r.on_hover_text(crate::i18n::catalog::tr(if *on { "On" } else { "Off" }));
     clicked
@@ -214,13 +219,13 @@ pub fn choice(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, title: &str, me
     let s = anim(ui, id.with("s"), selected);
     let p = ui.painter().clone();
     let rect = f.rect(rect);
-    vertical_fill(&p, rect, 10., |v| mix(mix(BG_200, ACTIVE_TOP, s.max(h * 0.22)), mix(BG_100, ACTIVE_END, s), v));
-    p.rect_stroke(rect, 10, Stroke::new(1.0_f32, mix(mix(LINE, LINE_HOVER, h), ACCENT, s.max(h * 0.6))), egui::StrokeKind::Inside);
-    f.finish(&p, rect, 10., ACCENT);
+    vertical_fill(&p, rect, 9., |v| mix(mix(BG_200, SUNSET_PLUM, s.max(h * 0.22)), mix(BG_100, ACTIVE_END, s), v));
+    p.rect_stroke(rect, 9, Stroke::new(1.0_f32, mix(mix(LINE, LINE_HOVER, h), SUNSET_PEACH, s.max(h * 0.6))), egui::StrokeKind::Inside);
+    f.finish(&p, rect, 9., SUNSET_ROSE);
     let c = pos2(rect.min.x + 26., rect.min.y + 25.);
-    p.circle_stroke(c, 8., Stroke::new(2.0_f32, mix(TEXT_MUTED, ACCENT, s)));
+    p.circle_stroke(c, 8., Stroke::new(2.0_f32, mix(TEXT_MUTED, SUNSET_PEACH, s)));
     if s > 0. {
-        p.circle_filled(c, 4. * s, ACCENT);
+        p.circle_filled(c, 4. * s, SUNSET_PEACH);
     }
     p.text(pos2(rect.min.x + 46., rect.min.y + 25.), Align2::LEFT_CENTER, fit(ui, title, font(14., "semibold"), rect.width() - 60.), font(14., "semibold"), TEXT);
     p.text(pos2(rect.min.x + 46., rect.min.y + 45.), Align2::LEFT_CENTER, fit(ui, meta, font(12., "regular"), rect.width() - 60.), font(12., "regular"), TEXT_MUTED);
@@ -255,7 +260,7 @@ pub fn section_row(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, i: Icon, t
     let p = ui.painter().clone();
     let rect = feedback.rect(rect);
     vertical_fill(&p, rect, 10., |v| mix(mix(BG_200, BG_300, h * 0.6), BG_100, v));
-    p.rect_stroke(rect, 10, Stroke::new(1.0, mix(LINE, ACCENT, h * 0.7)), egui::StrokeKind::Inside);
+    p.rect_stroke(rect, 10, Stroke::new(1.0_f32, mix(LINE, ACCENT, h * 0.7)), egui::StrokeKind::Inside);
     feedback.finish(&p, rect, 10., ACCENT);
     let tile = Rect::from_center_size(pos2(rect.min.x + 38., rect.center().y), vec2(36., 36.));
     p.rect_filled(tile, RADIUS_MD, mix(BG_200, BG_100, h));
@@ -365,27 +370,30 @@ pub fn section_nav_item_hint(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, 
     let on = anim(ui, id.with("selected"), selected);
     let p = ui.painter();
     let rect = feedback.rect(rect);
-    let fill = mix(fade(BG_200, 0.25 + h * 0.65), mix(SUNSET_PLUM, SUNSET_ROSE, 0.13), on);
-    p.rect_filled(rect, RADIUS_MD, fill);
-    p.rect_stroke(rect, RADIUS_MD, Stroke::new(1.0_f32, mix(fade(LINE, h * 0.6), fade(SUNSET_ROSE, 0.65), on)), egui::StrokeKind::Inside);
-    if on > 0.001 {
-        let marker = Rect::from_center_size(pos2(rect.min.x + 2.5, rect.center().y), vec2(3., (rect.height() - 14.) * on));
-        p.rect_filled(marker, 2, SUNSET_PEACH);
-    }
-    let ink = mix(TEXT_MUTED, SUNSET_PEACH, on.max(h * 0.24));
-    let icon_x = rect.min.x + 20.;
-    icon(p, lead, pos2(icon_x, rect.center().y), 17., ink);
+    let ink = feedback.menu(p, rect, RADIUS_MD as f32, selected, on);
+    let icon_ink = if selected && feedback.enabled { ink } else { mix(TEXT_MUTED, SUNSET_PEACH, h * 0.65) };
+    let icon_x = rect.min.x + 20. + if selected { 0. } else { h * 2. };
+    icon(p, lead, pos2(icon_x, rect.center().y), 17., icon_ink);
     let left = rect.min.x + 38.;
-    let available = (rect.max.x - 8. - left).max(0.);
-    let mut f = font(if rect.height() < 36. { 12.5 } else { 14. }, if selected { "bold" } else { "semibold" });
-    let measured = text_width(ui, text, f.clone());
-    if measured > available && measured > 0. {
-        f.size = (f.size * available / measured).max(11.);
-    }
-    p.text(pos2(left, rect.center().y), Align2::LEFT_CENTER, fit(ui, text, f.clone(), available), f, if selected { SUNSET_CREAM } else { TEXT });
+    let available = (rect.max.x - 9. - left).max(0.);
+    let f = fit_font(ui, text, font(if rect.height() < 36. { 12.5 } else { 14. },
+        if selected { "bold" } else { "semibold" }), available, 11.);
+    p.with_clip_rect(rect).text(pos2(left, rect.center().y), Align2::LEFT_CENTER,
+        fit(ui, text, f.clone(), available), f, ink);
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), selected, text));
-    feedback.finish(p, rect, RADIUS_MD as f32, SUNSET_ROSE);
     hand(ui, &response);
     if let Some(hint) = hint { response.on_hover_text(format!("{text} · {hint}")); } else { response.on_hover_text(text); }
     clicked
+}
+
+/// A left-aligned menu option shared across native and custom popup implementations.
+pub(crate) fn paint_menu_choice(ui: &Ui, p: &egui::Painter, rect: Rect,
+    feedback: Feedback, label: &str, selected: bool) {
+    let ink = feedback.menu(p, rect, 7., selected, if selected { 1. } else { 0. });
+    let available = (rect.width() - 37.).max(1.);
+    let f = fit_font(ui, label, font(13., if selected { "bold" } else { "semibold" }), available, 10.);
+    let p = p.with_clip_rect(rect.intersect(p.clip_rect()));
+    p.text(pos2(rect.left() + 12., rect.center().y), Align2::LEFT_CENTER,
+        fit(ui, label, f.clone(), available), f, ink);
+    if selected { icon(&p, Icon::Check, pos2(rect.right() - 14., rect.center().y), 13., ink); }
 }

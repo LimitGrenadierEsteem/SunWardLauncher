@@ -142,6 +142,37 @@ impl Feedback {
         }
     }
 
+    /// Shared selected-menu appearance: contrast never depends on animation.
+    pub(crate) fn menu(self, p: &egui::Painter, rect: Rect, radius: f32, selected: bool, emphasis: f32) -> Color32 {
+        if selected && self.enabled {
+            diagonal_fill(p, rect, radius, |t| mix(mix(SUNSET_CREAM, Color32::WHITE, self.hover * 0.30), SUNSET_PEACH, t));
+            p.rect_stroke(rect, radius, Stroke::new(1_f32, SUNSET_CREAM), egui::StrokeKind::Inside);
+            let stripe = Rect::from_center_size(pos2(rect.left()+4.,rect.center().y),
+                vec2(3.,(rect.height()-12.).max(0.)*emphasis));
+            if stripe.is_positive() { p.rect_filled(stripe,1,PRIMARY_INK); }
+            self.finish(p, rect, radius, PRIMARY_INK);
+            return PRIMARY_INK;
+        }
+        let h = self.hover;
+        p.rect_filled(rect,radius,mix(fade(BG_100,0.30),mix(BG_300,SUNSET_PLUM,0.40),h));
+        if h>0.01 {
+            p.rect_stroke(rect,radius,Stroke::new(1_f32,fade(SUNSET_ROSE,h*0.64)),egui::StrokeKind::Inside);
+            sunset_rule(p,Rect::from_min_size(pos2(rect.left()+9.,rect.bottom()-3.),
+                vec2((rect.width()-18.).max(0.)*h,1.5)),h*0.75);
+        }
+        self.finish(p,rect,radius,SUNSET_ROSE);
+        if self.enabled { mix(TEXT,SUNSET_CREAM,h*0.35) } else { TEXT_FAINT }
+    }
+
+    pub(crate) fn field(self, p: &egui::Painter, rect: Rect, radius: f32, open: bool) {
+        let emphasis = if open { 1. } else { self.hover * 0.72 };
+        let top = mix(BG_200,mix(BG_300,SUNSET_PLUM,0.45),emphasis);
+        vertical_fill(p,rect,radius,|t|mix(top,BG_100,t));
+        p.rect_stroke(rect,radius,Stroke::new(if open{1.4_f32}else{1_f32},
+            mix(FIELD_LINE,FIELD_FOCUS,emphasis)),egui::StrokeKind::Inside);
+        self.finish(p,rect,radius,SUNSET_PEACH);
+    }
+
     /// Shared custom gradient renderer for the shell AND engine manager.
     /// Returns foreground color; the caller lays out its own label.
     pub(crate) fn action(
@@ -159,18 +190,18 @@ impl Feedback {
         } else {
             match kind {
                 Kind::Primary => (
-                    mix(SUNSET_PEACH, SUNSET_CREAM, h),
-                    mix(SUNSET_ROSE, ACCENT_END_HOVER, h),
+                    mix(SUNSET_CREAM, Color32::WHITE, h * 0.42),
+                    mix(SUNSET_ROSE, SUNSET_PEACH, h * 0.42),
                     PRIMARY_INK,
                     mix(fade(TEXT, 0.48), TEXT, h * 0.7),
                 ),
                 Kind::Secondary => (
-                    mix(BG_200, BG_300, h),
+                    mix(BG_200, mix(BG_300, SUNSET_PLUM, 0.56), h),
                     mix(BG_100, BG_200, h),
                     TEXT,
                     mix(
-                        if outline { fade(ACCENT, 0.65) } else { LINE },
-                        ACCENT,
+                        if outline { fade(SUNSET_PEACH, 0.65) } else { LINE },
+                        SUNSET_ROSE,
                         h * 0.88,
                     ),
                 ),
@@ -178,18 +209,18 @@ impl Feedback {
                     fade(BG_300, h * 0.8),
                     fade(BG_200, h * 0.8),
                     mix(TEXT_MUTED, TEXT, h),
-                    fade(ACCENT, h * 0.5),
+                    fade(SUNSET_ROSE, h * 0.5),
                 ),
             }
         };
         let compression = self.press * if kind == Kind::Primary { 0.12 } else { 0.23 };
-        vertical_fill(p, rect, radius, |v| {
-            mix(mix(top, bottom, v), BG_000, compression)
-        });
+        let tint = |v| mix(mix(top,bottom,v),BG_000,compression);
+        if self.enabled && kind == Kind::Primary { diagonal_fill(p,rect,radius,tint); }
+        else { vertical_fill(p,rect,radius,tint); }
         p.rect_stroke(
             rect,
             radius,
-            Stroke::new(1., edge),
+            Stroke::new(1_f32, edge),
             egui::StrokeKind::Inside,
         );
         if self.enabled && !crate::motion::reduced(ui.ctx()) && kind != Kind::Ghost {
@@ -205,7 +236,7 @@ impl Feedback {
             p,
             rect,
             radius,
-            if kind == Kind::Primary { TEXT } else { ACCENT },
+            if kind == Kind::Primary { SUNSET_CREAM } else { SUNSET_ROSE },
         );
         ink
     }
@@ -214,6 +245,23 @@ impl Feedback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selected_menu_uses_dark_ink_and_disabled_is_muted() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let r = Rect::from_min_size(pos2(20.,20.),vec2(180.,42.));
+                for hover in [0.,0.5,1.] {
+                    let feedback = Feedback { enabled: true, hover, ..Default::default() };
+                    assert_eq!(feedback.menu(ui.painter(),r,8.,true,1.), PRIMARY_INK);
+                    assert!(feedback.menu(ui.painter(),r,8.,false,0.).r() >= TEXT.r());
+                }
+                assert_eq!(Feedback::default().menu(ui.painter(),r,8.,true,1.),TEXT_FAINT);
+            });
+        });
+    }
+
     #[test]
     fn press_is_immediate_release_eases_and_settles() {
         let mut state = PressState::default();

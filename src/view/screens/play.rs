@@ -103,8 +103,9 @@ impl Launcher {
         let state = SessionReadiness::capture(self);
         let card = home_card(area);
         let p = ui.painter();
-        vertical_fill(p, card, 18., |v| mix(fade(mix(BG_100, SUNSET_PLUM, 0.85), 0.96), fade(BG_000, 0.98), v));
-        p.rect_stroke(card, 18, Stroke::new(1.0_f32, mix(LINE, SUNSET_ROSE, 0.46)), egui::StrokeKind::Inside);
+        p.rect_filled(card.translate(vec2(0.,4.)), 15, Color32::from_black_alpha(85));
+        diagonal_fill(p, card, 15., |v| mix(fade(mix(BG_100, SUNSET_PLUM, 0.9), 0.98), fade(BG_000, 0.98), v));
+        p.rect_stroke(card, 15, Stroke::new(1.0_f32, mix(LINE, SUNSET_ROSE, 0.48)), egui::StrokeKind::Inside);
         self.play_readiness_header(ui, layout, state);
         caption(ui.painter(), pos2(layout.x, layout.y + 172.), Align2::LEFT_TOP, catalog::tr("Launch configuration"));
         self.installed_engine_selector(ui, layout.engine_select_rect(), "home", state.running);
@@ -119,7 +120,8 @@ impl Launcher {
         let p = ui.painter().clone();
         let lang = self.config.language;
         let PlayLayout { x, y, width, .. } = layout;
-        sunset_rule(&p, Rect::from_min_size(pos2(x, y + 4.), vec2(36., 3.)), 1.);
+        let phase = crate::motion::entrance(ui.ctx(), self.page_at.elapsed().as_secs_f32(), 0.22);
+        sunset_rule(&p, Rect::from_min_size(pos2(x, y + 4.), vec2(36. * phase, 3.)), 1.);
         spaced(
             &p,
             pos2(x + 48., y - 2.),
@@ -133,7 +135,7 @@ impl Launcher {
             pos2(x, y + 17.),
             Align2::LEFT_TOP,
             "LEONIDA.",
-            font(63., "bold"),
+            font(63., "black"),
             SUNSET_CREAM,
         );
         p.text(
@@ -219,11 +221,11 @@ impl Launcher {
             let clicked = crate::pad_nav::clicked(ui, &response, enabled);
             let f = Feedback::read(ui, &response, enabled, clicked);
             let r = f.rect(hit);
-            p.rect_filled(r, 9, mix(fade(BG_200, 0.80), mix(BG_300, SUNSET_PLUM, 0.4), f.hover * 0.65));
+            vertical_fill(&p, r, 8., |t| mix(mix(BG_200, SUNSET_PLUM, f.hover * 0.70), BG_100, t));
             p.rect_stroke(
                 r,
                 9,
-                Stroke::new(1., mix(LINE, ACCENT, f.hover)),
+                Stroke::new(1_f32, mix(LINE, SUNSET_PEACH, f.hover)),
                 egui::StrokeKind::Inside,
             );
             let tile = Rect::from_center_size(pos2(r.left() + 19., r.center().y), vec2(27., 27.));
@@ -247,12 +249,12 @@ impl Launcher {
                 icon(
                     &p,
                     Icon::Chevron,
-                    pos2(r.right() - 13., r.center().y),
+                    pos2(r.right() - 15. + f.hover * 2., r.center().y),
                     10.,
                     TEXT_FAINT,
                 );
             }
-            f.finish(&p, r, 9., ACCENT);
+            f.finish(&p, r, 8., SUNSET_ROSE);
             if clicked {
                 target = Some(i);
             }
@@ -326,7 +328,7 @@ impl Launcher {
         let primary = layout.primary_rect();
         if enabled {
             ui.painter()
-                .rect_filled(primary.expand(2.), 14, fade(SUNSET_ROSE, 0.20));
+                .rect_stroke(primary.expand(2.), 11, Stroke::new(1_f32, fade(SUNSET_ROSE, 0.38)), egui::StrokeKind::Inside);
         }
         let kind = if matches!(action, PlayAction::Stop | PlayAction::Stopping) {
             Kind::Secondary
@@ -538,18 +540,24 @@ fn home_action(ui: &mut Ui, rect: Rect, id: &str, label: &str, lead: Icon,
     let clicked = crate::pad_nav::clicked(ui, &response, enabled);
     let feedback = Feedback::read(ui, &response, enabled, clicked);
     let draw = feedback.rect(rect);
-    let ink = feedback.action(ui, draw, if primary { 13. } else { 10. }, kind, false);
+    let ink = feedback.action(ui, draw, if primary { 10. } else { 9. }, kind, false);
     let p = ui.painter().with_clip_rect(draw);
     let shown;
     if primary {
-        let f = fit_font(ui, label, font(26., "bold"), draw.width() - 80., 19.);
-        shown = fit(ui, label, f.clone(), draw.width() - 80.);
-        let width = text_width(ui, &shown, f.clone());
-        let left = draw.center().x - (width + 36.) / 2.;
-        icon(&p, lead, pos2(left + 12., draw.center().y), 24., ink);
-        p.text(pos2(left + 36., draw.center().y), Align2::LEFT_CENTER, &shown, f, ink);
+        let tile = Rect::from_center_size(pos2(draw.left() + 33.,draw.center().y),vec2(44.,44.));
+        p.rect_filled(tile, 8, fade(ink, if kind == Kind::Primary { 0.12 } else { 0.08 }));
+        icon(&p, lead, tile.center(), 23., ink);
+        let left = tile.right() + 16.;
+        let trailing = if enabled && kind == Kind::Primary { 48. } else { 16. };
+        let available = (draw.right() - trailing - left).max(12.);
+        let f = fit_font(ui, label, font(26., "bold"), available, 19.);
+        shown = fit(ui, label, f.clone(), available);
+        p.text(pos2(left, draw.center().y), Align2::LEFT_CENTER, &shown, f, ink);
+        if enabled && kind == Kind::Primary {
+            icon(&p, Icon::Chevron, pos2(draw.right() - 26. + feedback.hover * 4.,draw.center().y),16.,ink);
+        }
     } else {
-        icon(&p, lead, pos2(draw.center().x, draw.top() + 15.), 17., if enabled { SUNSET_PEACH } else { TEXT_FAINT });
+        icon(&p, lead, pos2(draw.center().x, draw.top() + 15. - feedback.hover * 1.5), 17., if enabled { SUNSET_PEACH } else { TEXT_FAINT });
         let f = fit_font(ui, label, font(12.5, "semibold"), draw.width() - 8., 10.);
         shown = fit(ui, label, f.clone(), draw.width() - 8.);
         p.text(pos2(draw.center().x, draw.top() + 35.), Align2::CENTER_CENTER, &shown, f, ink);

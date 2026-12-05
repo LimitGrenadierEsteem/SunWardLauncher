@@ -119,6 +119,13 @@ The new published executable is `runtime/SunWardEngine.exe`. For compatibility t
 
 ## Leonida launcher interface
 
+The Afterglow visual revision uses a midnight-violet palette, diagonal
+sunset actions, high-contrast warm selected menu rows, and checked popup
+choices. Pointer, keyboard and controller focus share the same visual
+language. Page and section transitions are time-based and settle without
+an idle animation loop; reduced motion still disables decorative transitions.
+
+
 The home screen uses a responsive launch deck with a larger artwork area:
 file and engine readiness, launch configuration, the main action, large
 icon-led shortcuts and session feedback. The Home navigation surface ends

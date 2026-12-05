@@ -285,11 +285,14 @@ impl Launcher {
             Stroke::new(1.0_f32, fade(LINE_HOVER, 0.5)),
             egui::StrokeKind::Inside,
         );
+        let phase = crate::motion::entrance(ui.ctx(), self.page_at.elapsed().as_secs_f32(), 0.22);
         p.rect_filled(
             Rect::from_min_size(panel.min + vec2(1., 13.), vec2(3., 36.)),
             1,
             SUNSET_ROSE,
         );
+        sunset_rule(&p, Rect::from_min_size(
+            pos2(area.min.x + layout.slide, layout.offset + 46.), vec2(108. * phase, 2.)), 0.88);
         let title_width = if layout.settings {
             area.width() - 245.
         } else if is_tools_page(layout.page) || layout.page == Page::Setup {
@@ -308,7 +311,7 @@ impl Launcher {
             Align2::LEFT_TOP,
             title.as_str(),
             font(30., "bold"),
-            TEXT,
+            SUNSET_CREAM,
         );
         let hint = if layout.settings {
             Some("PREFERENCES  /  ESC TO CLOSE")
@@ -365,14 +368,8 @@ impl Launcher {
     }
 
     fn draw_page(&mut self, ui: &mut Ui, window: Rect, layout: &PageLayout, time: f32) {
-        let opacity = if self.config.reduced_motion {
-            1.
-        } else {
-            0.7 + 0.3 * ease(self.page_at.elapsed().as_secs_f32() / 0.16)
-        };
-        if opacity < 1. {
-            ui.ctx().request_repaint();
-        }
+        let phase = crate::motion::entrance(ui.ctx(), self.page_at.elapsed().as_secs_f32(), 0.22);
+        let opacity = 0.78 + 0.22 * phase;
         let scroll = self.page_scroll(ui, layout);
         self.page_bottom = 0.;
         let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("page-layer"));

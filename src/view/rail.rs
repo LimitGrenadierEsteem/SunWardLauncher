@@ -16,7 +16,7 @@ impl Launcher {
         vertical_fill(&p, nav_surface, 14., |v| {
             mix(fade(mix(BG_100, SUNSET_PLUM, 0.5), 0.98), fade(BG_000, 0.95), v)
         });
-        p.rect_stroke(nav_surface, 14, Stroke::new(1.0_f32, mix(LINE, SUNSET_ROSE, 0.22)), egui::StrokeKind::Inside);
+        p.rect_stroke(nav_surface, 14, Stroke::new(1.0_f32, mix(LINE, SUNSET_ROSE, 0.34)), egui::StrokeKind::Inside);
         caption(&p, r.min + vec2(12., 9.), Align2::LEFT_TOP, "Navigation");
         let page = self.page;
         let entries = [
@@ -64,7 +64,7 @@ impl Launcher {
                     pos2(r.left() + 10., at.y - 6.),
                     pos2(r.right() - 10., at.y - 6.),
                 ],
-                Stroke::new(1., LINE),
+                Stroke::new(1_f32, LINE),
             );
             caption(&p, at, Align2::LEFT_TOP, "Sections");
             if self.page == Page::Settings {

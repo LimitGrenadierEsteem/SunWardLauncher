@@ -27,11 +27,11 @@ pub fn vice_visuals() -> egui::Visuals {
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.hovered.bg_fill = BG_300;
     v.widgets.hovered.weak_bg_fill = BG_300;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, SUNSET_PEACH);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.active.bg_fill = ACTIVE_TOP;
     v.widgets.active.weak_bg_fill = v.widgets.active.bg_fill;
-    v.widgets.active.bg_stroke = Stroke::new(1.5_f32, ACCENT);
+    v.widgets.active.bg_stroke = Stroke::new(1.5_f32, SUNSET_ROSE);
     v.widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT);
     // Native input fields and menu backgrounds must stay midnight blue even if the
     // OS requests light appearance. Match the custom launcher controls.
@@ -123,19 +123,17 @@ pub fn vice_select(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selecte
     let open=ui.memory(|m|m.is_popup_open(popup));
     if open&&(!enabled||!ui.clip_rect().intersects(rect)){ui.memory_mut(|m|m.close_popup());return None;}
     let feedback=Feedback::read(ui,&response,enabled,clicked);
-    let h=feedback.hover;
     let p=ui.painter();
     let visual=feedback.rect(rect);
-    vertical_fill(p,visual,9.,|t|mix(mix(BG_200,BG_300,h),BG_100,t));
-    p.rect_stroke(visual,9,Stroke::new(1.0_f32,mix(LINE,ACCENT,if open{1.}else{h*0.75})),egui::StrokeKind::Inside);
+    feedback.field(p,visual,9.,open);
     let label=labels.get(selected).map(String::as_str).unwrap_or("—");
-    let f=font(13.,"semibold");
+    let f=fit_font(ui,label,font(13.,"semibold"),(visual.width()-42.).max(1.),10.);
     p.text(pos2(visual.left()+13.,visual.center().y),Align2::LEFT_CENTER,fit(ui,label,f.clone(),(visual.width()-42.).max(1.)),f,TEXT);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button,enabled,label));
     let phase=crate::motion::boolean(ui.ctx(),id.with("chevron"),open,0.12);
     let c=pos2(visual.right()-18.,visual.center().y);
     let dy=2.*(1.-2.*phase);
-    p.add(egui::Shape::line(vec![c+vec2(-4.,-dy),c+vec2(0.,dy),c+vec2(4.,-dy)],Stroke::new(1.5,ACCENT)));
-    feedback.finish(p,visual,9.,ACCENT);
+    p.add(egui::Shape::line(vec![c+vec2(-4.,-dy),c+vec2(0.,dy),c+vec2(4.,-dy)],Stroke::new(1.5_f32,SUNSET_PEACH)));
     hand(ui,&response);
     let global=ui.ctx().layer_transform_to_global(ui.layer_id()).map_or(rect,|t|t*rect);
     let below=ui.ctx().screen_rect().bottom()-global.bottom();
@@ -146,9 +144,15 @@ pub fn vice_select(ui:&mut Ui,salt:impl std::hash::Hash,labels:&[String],selecte
         egui::ScrollArea::vertical().max_height(310.).auto_shrink([false,true]).show(ui,|ui|{
             ui.spacing_mut().item_spacing.y=4.;
             for (i,label) in labels.iter().enumerate(){
-                if vice_action(ui,(id,i),label,if i==selected{Kind::Primary}else{Kind::Secondary},ui.available_width(),if i==selected{Some(Icon::Check)}else{None}){
-                    picked=Some(i);ui.memory_mut(|m|m.close_popup());
-                }
+                let (r,response)=ui.allocate_exact_size(vec2(ui.available_width().max(1.),38.),Sense::click());
+                let on=i==selected;
+                let clicked=crate::pad_nav::clicked(ui,&response,ui.is_enabled());
+                response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel,ui.is_enabled(),on,label));
+                let feedback=Feedback::read(ui,&response,ui.is_enabled(),clicked);
+                paint_menu_choice(ui,ui.painter(),feedback.rect(r),feedback,label,on);
+                if ui.is_enabled(){hand(ui,&response);}
+                response.on_hover_text(label);
+                if clicked {picked=Some(i);ui.memory_mut(|m|m.close_popup());}
             }
         });
     });

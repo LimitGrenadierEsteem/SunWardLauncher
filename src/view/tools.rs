@@ -99,21 +99,12 @@ impl Launcher {
         };
         let inner = Rect::from_min_max(pos2(area.left(), area.top() + 60.), area.max).shrink(8.);
         let body_rect = content_rect(inner);
-        let phase = if self.config.reduced_motion {
-            1.
-        } else {
-            ease(self.page_at.elapsed().as_secs_f32() / 0.14)
-        };
-        if phase < 1. {
-            ui.ctx().request_repaint();
-        }
         let mut body = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(("tools-body", entry.page as u8))
                 .max_rect(body_rect),
         );
         body.set_clip_rect(body_rect.intersect(ui.clip_rect()));
-        body.set_opacity(0.65 + 0.35 * phase);
         // Long, manually positioned content has one right-pane scrollbar.
         // List-based tools retain their own existing independent list scrolls.
         match entry.page {

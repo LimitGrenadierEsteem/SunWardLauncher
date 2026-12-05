@@ -44,7 +44,7 @@ impl MotionController {
         if self.last_tab != Some(tab) {
             let first = self.last_tab.is_none();
             self.last_tab = Some(tab);
-            self.tab = Track { from: if first { 1. } else { 0. }, to: 1., start: now, duration: duration(ctx, 0.14) as f64 };
+            self.tab = Track { from: if first { 1. } else { 0. }, to: 1., start: now, duration: duration(ctx, 0.18) as f64 };
         }
         if reduced(ctx) { self.tab.duration = 0.; }
         let value = self.tab.sample(now);
@@ -76,9 +76,31 @@ pub fn boolean(ctx: &egui::Context, id: Id, on: bool, seconds: f32) -> f32 {
     if reduced(ctx) { if on { 1. } else { 0. } } else { v }
 }
 
+/// Page reveal is visual only, and settles without an idle repaint loop.
+pub fn entrance_phase(elapsed: f32, seconds: f32, reduced: bool) -> f32 {
+    if reduced || seconds <= 0. { return 1.; }
+    let t = (elapsed / seconds).clamp(0.,1.);
+    t * t * (3. - 2. * t)
+}
+pub fn entrance(ctx: &egui::Context, elapsed: f32, seconds: f32) -> f32 {
+    let phase = entrance_phase(elapsed, seconds, reduced(ctx));
+    if phase < 1. { ctx.request_repaint(); }
+    phase
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn entrance_is_bounded_and_respects_reduced_motion() {
+        assert_eq!(entrance_phase(-1.,0.22,false),0.);
+        assert_eq!(entrance_phase(0.,0.22,false),0.);
+        assert!((entrance_phase(0.11,0.22,false)-0.5).abs()<0.001);
+        assert_eq!(entrance_phase(0.22,0.22,false),1.);
+        assert_eq!(entrance_phase(10.,0.22,false),1.);
+        assert_eq!(entrance_phase(0.,0.22,true),1.);
+    }
+
     #[test]
     fn drawer_reverses_without_jump_and_reaches_endpoints() {
         let mut t = Track::default();

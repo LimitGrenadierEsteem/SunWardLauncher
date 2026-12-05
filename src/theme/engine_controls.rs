@@ -82,7 +82,7 @@ pub fn button(ui: &mut Ui, label: &str, tone: Tone, enabled: bool, width: f32) -
                 },
                 tone == Tone::Outline,
             );
-            let f = font(13., "semibold");
+            let f = super::fit_font(ui, label, font(13., "semibold"), (draw.width() - 18.).max(0.), 10.);
             let label = super::fit(ui, label, f.clone(), (draw.width() - 18.).max(0.));
             ui.painter()
                 .text(draw.center(), egui::Align2::CENTER_CENTER, label, f, ink);
@@ -138,7 +138,7 @@ pub fn combo<T>(
                     c + egui::vec2(0., 2. * sign),
                     c + egui::vec2(4.5, -2.5 * sign),
                 ],
-                Stroke::new(1.6, visuals.fg_stroke.color),
+                Stroke::new(1.6_f32, visuals.fg_stroke.color),
             ));
         })
         .show_ui(ui, |ui| {
@@ -149,10 +149,16 @@ pub fn combo<T>(
 }
 
 pub fn option(ui: &mut Ui, selected: bool, label: &str) -> egui::Response {
-    let response = button(ui, label, Tone::Tab(selected), true, ui.available_width());
-    if response.clicked() {
-        ui.memory_mut(|m| m.close_popup());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(1.), HEIGHT), egui::Sense::click());
+    let enabled = ui.is_enabled();
+    let clicked = enabled && response.clicked();
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, label));
+    let feedback = Feedback::read(ui, &response, enabled, clicked);
+    if ui.is_rect_visible(rect) {
+        super::paint_menu_choice(ui, ui.painter(), feedback.rect(rect), feedback, label, selected);
     }
+    if clicked { ui.memory_mut(|m| m.close_popup()); }
+    if enabled { super::hand(ui, &response); }
     response.on_hover_text(label)
 }
 

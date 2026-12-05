@@ -9,44 +9,28 @@ impl Launcher {
         let r = ui.interact(rect, id, Sense::click());
         let picked = crate::pad_nav::clicked(ui, &r, true);
         let feedback = Feedback::read(ui, &r, true, picked);
-        let h = feedback.hover;
         let p = ui.painter().clone();
         let rect = feedback.rect(rect);
-        p.rect_filled(rect, RADIUS_MD, mix(BG_200, BG_300, h));
-        p.rect_stroke(
-            rect,
-            RADIUS_MD,
-            Stroke::new(
-                1.0_f32,
-                mix(
-                    LINE,
-                    ACCENT,
-                    if self.dd == Some(id_value) {
-                        1.
-                    } else {
-                        h * 0.8
-                    },
-                ),
-            ),
-            egui::StrokeKind::Inside,
-        );
-        let t = fit(ui, text, font(13.5, "regular"), rect.width() - 44.);
+        feedback.field(&p, rect, RADIUS_MD as f32, self.dd == Some(id_value));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
+        let f = fit_font(ui, text, font(13.5, "semibold"), rect.width() - 44., 10.);
+        let t = fit(ui, text, f.clone(), rect.width() - 44.);
         p.text(
             pos2(rect.min.x + 14., rect.center().y),
             Align2::LEFT_CENTER,
-            t,
-            font(13.5, "regular"),
+            &t,
+            f,
             TEXT,
         );
         let c = pos2(rect.max.x - 18., rect.center().y);
-        let s = Stroke::new(1.6_f32, TEXT_MUTED);
+        let s = Stroke::new(1.6_f32, SUNSET_PEACH);
         let phase =
             crate::motion::boolean(ui.ctx(), id.with("open"), self.dd == Some(id_value), 0.18);
         let dy = 2. * (1. - 2. * phase);
         p.line_segment([c + vec2(-4., -dy), c + vec2(0., dy)], s);
         p.line_segment([c + vec2(0., dy), c + vec2(4., -dy)], s);
         hand(ui, &r);
-        feedback.finish(&p, rect, RADIUS_MD as f32, ACCENT);
+        if t != text { r.on_hover_text(text); }
         picked
     }
 
@@ -111,8 +95,8 @@ impl Launcher {
         let p = ui
             .painter()
             .with_clip_rect(reveal.expand(1.).intersect(ui.clip_rect()));
-        p.rect_filled(list.expand(1.), RADIUS_SM, LINE);
-        p.rect_filled(list, RADIUS_SM, BG_200);
+        p.rect_filled(list, RADIUS_MD, BG_100);
+        p.rect_stroke(list, RADIUS_MD, Stroke::new(1_f32, mix(LINE, SUNSET_ROSE, 0.42)), egui::StrokeKind::Inside);
         let mut picked = None;
         for k in 0..vis {
             let i = self.dd_scroll + k;
@@ -135,28 +119,10 @@ impl Launcher {
             let feedback = Feedback::read(ui, &r, open, clicked);
             let on = i == selected;
             let row = feedback.rect(row);
-            p.rect_filled(
-                row,
-                7,
-                mix(
-                    if on {
-                        mix(BG_200, ACCENT, 0.12)
-                    } else {
-                        BG_200
-                    },
-                    BG_300,
-                    feedback.hover,
-                ),
-            );
-            feedback.finish(&p, row, 7., ACCENT);
-            p.text(
-                pos2(row.min.x + 10., row.center().y),
-                Align2::LEFT_CENTER,
-                fit(ui, &items[i], font(13., "regular"), row.width() - 20.),
-                font(13., if on { "semibold" } else { "regular" }),
-                if on { ACCENT } else { TEXT },
-            );
-            hand(ui, &r);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, open, on, &items[i]));
+            paint_menu_choice(ui, &p, row, feedback, &items[i], on);
+            if open { hand(ui, &r); }
+            r.on_hover_text(&items[i]);
             if clicked {
                 picked = Some(i);
             }
