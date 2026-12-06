@@ -163,47 +163,49 @@ impl Launcher {
         let live=model.live;let line_count=model.line_count;
         let shown=self.filtered_log_lines(live);
         card(&p, area, paint_tokens.color(LINE));
-        scroll_text(
-            ui,
-            area.shrink2(vec2(10., 8.)),
-            ("log-scroll", live),
-            true,
-            |ui| {
-                if shown.is_empty() {
-                    let t = if line_count == 0 {
-                        "Nothing yet. Press Play or build the shaders."
-                    } else {
-                        "No line matches the filter."
-                    };
-                    ui.label(
-                        egui::RichText::new(crate::i18n::catalog::tr(t))
-                            .font(font(13., "regular"))
-                            .color(TEXT_FAINT),
-                    );
-                }
-                let start = shown.len().saturating_sub(1500);
-                for &(t, k) in &shown[start..] {
-                    let c = match k {
-                        LogKind::Info => paint_tokens.color(ACCENT),
-                        LogKind::Warning => WARNING,
-                        LogKind::Out if t.contains(" ERROR") || t.contains("panicked") => {
-                            mix(DANGER, TEXT, 0.2)
-                        }
-                        LogKind::Out if t.contains(" WARN") => mix(WARNING, TEXT_MUTED, 0.5),
-                        LogKind::Out => TEXT_MUTED,
-                        LogKind::Error => mix(DANGER, TEXT, 0.2),
-                    };
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(t)
-                                .font(egui::FontId::monospace(11.5))
-                                .color(c),
-                        )
-                        .wrap(),
-                    );
-                }
-            },
-        );
+        let rect=area.shrink2(vec2(10.,8.));
+        if !rect.is_positive() { return area.bottom(); }
+        let mut child=ui.new_child(egui::UiBuilder::new()
+            .id_salt(("log-scroll",live))
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)));
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        child.style_mut().visuals=crate::providers::theme_provider::visuals_for(child.ctx());
+        child.set_width((rect.width()-SCROLL_GUTTER).max(1.));
+        if shown.is_empty() {
+            let t=if line_count==0 { "Nothing yet. Press Play or build the shaders." }
+                else { "No line matches the filter." };
+            child.label(egui::RichText::new(crate::i18n::catalog::tr(t))
+                .font(font(13.,"regular")).color(TEXT_FAINT));
+        } else {
+            // Fixed-height rows let egui skip all off-screen text layout.
+            // Full original lines remain available through hover and Copy.
+            let shown=&shown[shown.len().saturating_sub(1500)..];
+            let log_font=egui::FontId::monospace(11.5);
+            let row_height=child.fonts(|f| f.row_height(&log_font));
+            egui::ScrollArea::vertical()
+                .id_salt(("log-virtual",live)).stick_to_bottom(true)
+                .max_height(rect.height()).max_width(rect.width()).auto_shrink([false,false])
+                .show_rows(&mut child,row_height,shown.len(),|ui,range|{
+                    ui.set_width((rect.width()-SCROLL_GUTTER).max(1.));
+                    for i in range {
+                        let (t,k)=shown[i];
+                        let color=match k {
+                            LogKind::Info=>paint_tokens.color(ACCENT),
+                            LogKind::Warning=>WARNING,
+                            LogKind::Out if t.contains(" ERROR")||t.contains("panicked")=>mix(DANGER,TEXT,0.2),
+                            LogKind::Out if t.contains(" WARN")=>mix(WARNING,TEXT_MUTED,0.5),
+                            LogKind::Out=>TEXT_MUTED,
+                            LogKind::Error=>mix(DANGER,TEXT,0.2),
+                        };
+                        // Logs may contain embedded newlines; display one row.
+                        let first=t.lines().next().unwrap_or("");
+                        ui.add_sized(vec2(ui.available_width(),row_height),
+                            egui::Label::new(egui::RichText::new(first).font(log_font.clone()).color(color)).truncate())
+                            .on_hover_text(t);
+                    }
+                });
+        }
         area.bottom()
     }
 

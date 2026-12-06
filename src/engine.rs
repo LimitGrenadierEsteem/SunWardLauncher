@@ -231,16 +231,17 @@ pub fn parse_graphics_end(line: &str) -> Option<u64> {
 
 /// Frame rate from a log line: `12.5 fps`, `fps: 12.5` or `fps=12.5`. None without a rate.
 pub fn parse_fps(line: &str) -> Option<f32> {
-    let t = line.to_ascii_lowercase();
-    let i = t.find("fps")?;
-    let after = &t[i + 3..];
+    let i = line.as_bytes().windows(3).position(|w| w.eq_ignore_ascii_case(b"fps"))?;
+    let after = &line[i + 3..];
+    let numeric = |b: u8| b.is_ascii_digit() || b == b'.';
     if after.starts_with([':', '=']) {
-        let n: String = after[1..].trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-        return n.parse().ok();
+        let s = after[1..].trim_start();
+        let end = s.bytes().position(|b| !numeric(b)).unwrap_or(s.len());
+        return s[..end].parse().ok();
     }
-    let before = t[..i].trim_end();
-    let n: String = before.chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<Vec<_>>().into_iter().rev().collect();
-    n.parse().ok()
+    let before = line[..i].trim_end();
+    let start = before.as_bytes().iter().rposition(|&b| !numeric(b)).map_or(0, |i| i + 1);
+    before[start..].parse().ok()
 }
 
 #[cfg(test)]

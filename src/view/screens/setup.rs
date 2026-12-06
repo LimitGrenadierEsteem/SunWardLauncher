@@ -53,6 +53,14 @@ impl Launcher {
     }
 }
 
+/// Shared card geometry for the Setup view and compact-window layout tests.
+fn setup_card_rect(area: Rect, index: usize) -> Rect {
+    let w = (area.width() - 16.) / 3.;
+    let left = area.left() + index as f32 * (w + 8.);
+    let right = if index == 2 { area.right() } else { left + w };
+    Rect::from_min_max(pos2(left, area.top()), pos2(right, area.top() + 104.))
+}
+
 struct SetupLayout {
     #[cfg(test)]
     banner: Rect,
@@ -68,12 +76,8 @@ impl SetupLayout {
         let banner =
             Rect::from_min_size(pos2(area.left(), area.top() + 62.), vec2(area.width(), 48.));
         let top = banner.bottom() + 10.;
-        let w = (area.width() - 16.) / 3.;
-        let cards = std::array::from_fn(|i| {
-            let left = area.left() + i as f32 * (w + 8.);
-            let right = if i == 2 { area.right() } else { left + w };
-            Rect::from_min_max(pos2(left, top), pos2(right, top + 104.))
-        });
+        let card_area = Rect::from_min_max(pos2(area.left(), top), area.max);
+        let cards = std::array::from_fn(|i| setup_card_rect(card_area, i));
         let panel = Rect::from_min_size(
             pos2(area.left(), cards[0].bottom() + 12.),
             vec2(area.width(), 244.),
@@ -285,8 +289,7 @@ impl Launcher {
             ),
         ];
         for (i, (lead, title, detail, color, action)) in cards.iter().enumerate() {
-            let w=(area.width()-16.)/3.;
-            let rect=Rect::from_min_size(pos2(area.left()+i as f32*(w+8.),area.top()),vec2(w,104.));
+            let rect=setup_card_rect(area,i);
             p.rect_filled(rect, 10, fade(paint_tokens.color(BG_100), 0.88));
             p.rect_stroke(
                 rect,

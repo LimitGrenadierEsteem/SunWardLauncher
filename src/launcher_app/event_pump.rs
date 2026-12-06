@@ -100,19 +100,33 @@ impl Launcher {
             provider_changed = true;
         }
         let mut native_changed = false;
+        let mut budget_exhausted = false;
         let started = Instant::now();
         // Bound each pass without dequeuing messages that cannot be handled.
-        for _ in 0..128 {
+        for index in 0..128 {
             let Ok(message) = self.rx.try_recv() else { break };
-            native_changed = true;
-            for command in self.handle_message(message) {
-                self.execute_app_command(command, ctx);
+            // Only pure assignments or already-ignored events may be skipped.
+            // Shader ETA samples and all lifecycle events retain FIFO semantics.
+            let redundant = match &message {
+                Message::World { done, left } => self.world_progress == Some((*done, *left)),
+                Message::Pipelines(n) => self.pipelines == Some(*n),
+                Message::Fps(_) => self.running != Some(RunKind::Play),
+                _ => false,
+            };
+            if !redundant {
+                native_changed = true;
+                for command in self.handle_message(message) {
+                    self.execute_app_command(command, ctx);
+                }
             }
-            if started.elapsed() >= std::time::Duration::from_millis(4) { break; }
+            if index == 127 || started.elapsed() >= std::time::Duration::from_millis(4) {
+                budget_exhausted = true;
+                break;
+            }
         }
         if native_changed { self.ui_state.invalidate_native(); }
-        // Coalesce wakeups; preserve FIFO message and command processing.
-        if provider_changed || native_changed { ctx.request_repaint(); }
+        // Even a full batch of redundant events must wake the next pass.
+        if provider_changed || native_changed || budget_exhausted { ctx.request_repaint(); }
     }
 
     fn handle_message(&mut self, message: Message) -> Vec<AppCommand> {

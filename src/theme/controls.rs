@@ -1,5 +1,12 @@
 use super::*;
 
+/// Shared hit target and activation rules for buttons and switches.
+fn action_response(ui: &Ui, rect: Rect, id: egui::Id, enabled: bool) -> (egui::Response, bool) {
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    let clicked = crate::pad_nav::clicked(ui, &response, enabled);
+    (response, clicked)
+}
+
 // ---------------------------------------------------------------- buttons
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,8 +34,7 @@ fn button_font_inner(ui:&mut Ui,rect:Rect,id:impl std::hash::Hash,text:&str,kind
     let text = crate::i18n::catalog::tr(text);
     let id = egui::Id::new(id);
     let enabled = enabled && ui.is_enabled();
-    let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
-    let clicked = crate::pad_nav::clicked(ui, &r, enabled);
+    let (r, clicked) = action_response(ui, rect, id, enabled);
     r.widget_info(||if let Some(selected)=selected{egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel,enabled,selected,text)}
         else{egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text)});
     let feedback = Feedback::read(ui, &r, enabled, clicked);
@@ -154,8 +160,7 @@ pub fn switch_enabled(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, on: &mu
     let tokens=crate::providers::theme_provider::palette(ui.ctx());
     let enabled = enabled && ui.is_enabled();
     let id = egui::Id::new(id);
-    let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
-    let clicked = crate::pad_nav::clicked(ui, &r, enabled);
+    let (r, clicked) = action_response(ui, rect, id, enabled);
     if clicked { *on = !*on; }
     r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *on, crate::i18n::catalog::tr(if *on { "On" } else { "Off" })));
     if !ui.is_rect_visible(rect) { return clicked; }

@@ -89,6 +89,13 @@ use std::{
 
 
 
+/// Retain the newest entries without shifting the entire log on every insert.
+fn push_bounded_log<T>(logs: &mut std::collections::VecDeque<T>, entry: T, limit: usize) {
+    if limit == 0 { return; }
+    while logs.len() >= limit { logs.pop_front(); }
+    logs.push_back(entry);
+}
+
 impl Launcher {
     pub fn publish_fps_cap(&mut self) {
         if self.running != Some(RunKind::Play) { return; }
@@ -110,10 +117,7 @@ impl Launcher {
 
     pub fn log(&mut self, text: impl Into<String>, kind: LogKind) {
         self.ui_state.invalidate_native();
-        self.logs.push((text.into(), kind));
-        if self.logs.len() > MAX_LOG {
-            self.logs.drain(..self.logs.len() - MAX_LOG);
-        }
+        push_bounded_log(&mut self.logs, (text.into(), kind), MAX_LOG);
     }
 
     /// Copies the title's saves to `<cache>\save-backups\<date>` and keeps the newest `saves::KEEP`.
@@ -368,8 +372,9 @@ fn parse_line(line: &str, tx: &Sender<Message>) {
         let _ = tx.send(Message::World { done, left });
     }
     if let Some(i) = t.find("pipelines:") {
-        let n: String = t[i + 10..].trim_start().chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(n) = n.parse() {
+        let rest = t[i + 10..].trim_start();
+        let end = rest.bytes().position(|b| !b.is_ascii_digit()).unwrap_or(rest.len());
+        if let Ok(n) = rest[..end].parse() {
             let _ = tx.send(Message::Pipelines(n));
         }
     }
@@ -443,6 +448,17 @@ fn launcher_main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_log_retains_newest_entries_in_order() {
+        let mut log = std::collections::VecDeque::new();
+        for n in 0..10_000 { push_bounded_log(&mut log, n, 3000); }
+        assert_eq!(log.len(), 3000);
+        assert!(log.iter().copied().eq(7000..10_000));
+        log.clear();
+        push_bounded_log(&mut log, 1, 0);
+        assert!(log.is_empty());
+    }
 
     #[test]
     fn runtime_output_lines_lose_their_colour_codes() {

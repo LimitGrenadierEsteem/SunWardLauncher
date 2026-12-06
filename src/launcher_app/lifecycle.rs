@@ -141,7 +141,7 @@ impl Launcher {
             dd_scroll: 0,
             running: None,
             stop: None,
-            logs: Vec::new(),
+            logs: Default::default(),
             fps: None,
             shader: None,
             pipelines: None,

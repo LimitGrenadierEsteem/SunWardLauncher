@@ -67,13 +67,13 @@ pub fn parse_shader(line: &str) -> Option<(u64, u64, u64)> {
     if a.is_empty() || !a.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let total: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    let inner = rest[total.len()..].trim_start().strip_prefix('(')?;
-    let secs: String = inner.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if !inner[secs.len()..].trim_start().starts_with('s') {
+    let total_end = rest.bytes().position(|b| !b.is_ascii_digit()).unwrap_or(rest.len());
+    let inner = rest[total_end..].trim_start().strip_prefix('(')?;
+    let secs_end = inner.bytes().position(|b| !b.is_ascii_digit()).unwrap_or(inner.len());
+    if !inner[secs_end..].trim_start().starts_with('s') {
         return None;
     }
-    Some((a.parse().ok()?, total.parse().ok()?, secs.parse().ok()?))
+    Some((a.parse().ok()?, rest[..total_end].parse().ok()?, inner[..secs_end].parse().ok()?))
 }
 
 /// `  120 done, 880 left (3.5/s, ~4 min to go)` -> (120, 880)

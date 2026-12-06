@@ -349,7 +349,7 @@ pub struct Launcher {
     pub dd_scroll: usize,
     pub running: Option<RunKind>,
     pub stop: Option<Arc<AtomicBool>>,
-    pub logs: Vec<(String, LogKind)>,
+    pub logs: std::collections::VecDeque<(String, LogKind)>,
     pub fps: Option<f32>,
     pub shader: Option<(u64, u64, u64)>,
     pub pipelines: Option<u32>,

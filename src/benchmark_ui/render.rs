@@ -235,7 +235,7 @@ impl Benchmark {
                         }
                     }
                     egui::ScrollArea::vertical().id_salt("runtime-log").max_height(180.).stick_to_bottom(true).show(ui,|ui|{
-                        for (line,_) in self.launcher.logs[self.launcher.logs.len().saturating_sub(80)..].iter(){
+                        for (line,_) in self.launcher.logs.iter().skip(self.launcher.logs.len().saturating_sub(80)){
                             ui.add(egui::Label::new(RichText::new(line).monospace().size(11.).color(theme::TEXT_MUTED)).wrap());
                         }
                     });

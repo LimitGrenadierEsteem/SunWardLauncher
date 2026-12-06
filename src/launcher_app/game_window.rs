@@ -157,9 +157,12 @@ impl Launcher {
 
     pub(super) fn drain_play_output(&mut self) {
         let lines = self.play_output.as_ref().map(|output| output.drain()).unwrap_or_default();
+        if lines.is_empty() { return; }
         for line in lines {
             parse_line(&line, &self.tx);
-            self.log(line, LogKind::Out);
+            push_bounded_log(&mut self.logs, (line, LogKind::Out), MAX_LOG);
         }
+        // No snapshot is published until the whole tail is drained.
+        self.ui_state.invalidate_native();
     }
 }

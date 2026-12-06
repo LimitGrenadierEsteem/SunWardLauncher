@@ -1,7 +1,7 @@
 //! The performance readout after a run, parsed from its log: average frame rate, the worst
 //! frame interval and the time from start to the world (the first interval that draws a world's
 //! worth of geometry). Also the run log files the launcher keeps (`<data>\logs`).
-use std::path::{Path, PathBuf};
+use std::{borrow::Cow, path::{Path, PathBuf}};
 
 /// Draws per frame from which a frame counts as "in the world" (menus draw a few dozen).
 pub const WORLD_DRAWS: u64 = 1000;
@@ -38,6 +38,13 @@ impl Perf {
 
 /// Removes ANSI colour sequences (the runtime colours its log when it thinks it has a terminal).
 pub fn strip_ansi(s: &str) -> String {
+    strip_ansi_borrowed(s).into_owned()
+}
+
+fn strip_ansi_borrowed(s: &str) -> Cow<'_, str> {
+    if !s.as_bytes().contains(&0x1b) {
+        return Cow::Borrowed(s);
+    }
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
@@ -54,7 +61,7 @@ pub fn strip_ansi(s: &str) -> String {
         }
         out.push(c);
     }
-    out
+    Cow::Owned(out)
 }
 
 /// Seconds of the day from a leading `2026-11-25T03:19:48.820868Z`.
@@ -70,13 +77,15 @@ pub fn timestamp(line: &str) -> Option<f64> {
 }
 
 fn number_before(s: &str) -> Option<f32> {
-    let n: String = s.trim_end().chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<Vec<_>>().into_iter().rev().collect();
-    n.parse().ok()
+    let s = s.trim_end();
+    let start = s.as_bytes().iter().rposition(|b| !b.is_ascii_digit() && *b != b'.').map_or(0, |i| i + 1);
+    s[start..].parse().ok()
 }
 
 fn number_after(s: &str) -> Option<u64> {
-    let n: String = s.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect();
-    n.parse().ok()
+    let s = s.trim_start();
+    let end = s.as_bytes().iter().position(|b| !b.is_ascii_digit()).unwrap_or(s.len());
+    s[..end].parse().ok()
 }
 
 /// One interval line: `1.3 fps, 781.5 ms/frame (...), 0 draws/frame` -> (fps, ms, draws).
@@ -99,7 +108,7 @@ pub fn parse<'a>(lines: impl IntoIterator<Item = &'a str>, started: Option<f64>)
     let mut world = None;
     let mut in_world = false;
     for raw in lines {
-        let l = strip_ansi(raw);
+        let l = strip_ansi_borrowed(raw);
         let ts = timestamp(&l);
         if first.is_none() {
             first = ts;
@@ -114,8 +123,10 @@ pub fn parse<'a>(lines: impl IntoIterator<Item = &'a str>, started: Option<f64>)
             }
             fps.push(f);
             worst = Some(worst.map_or(ms, |w: f32| w.max(ms)));
-        } else if let Some(f) = crate::engine::parse_fps(&l).filter(|_| l.contains("fps over")) {
-            fps.push(f);
+        } else if l.contains("fps over") {
+            if let Some(f) = crate::engine::parse_fps(&l) {
+                fps.push(f);
+            }
         }
         if let Some(k) = l.find("world after") {
             // a runtime that says so itself: "... world after 102.4 s"
@@ -214,6 +225,17 @@ mod tests {
             }
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn plain_lines_and_numeric_fragments_do_not_allocate() {
+        assert!(matches!(strip_ansi_borrowed("plain text"), Cow::Borrowed(_)));
+        assert_eq!(strip_ansi_borrowed("\u{1b}[31mred\u{1b}[0m"), "red");
+        assert_eq!(number_before("тест 42.5  "), Some(42.5));
+        assert_eq!(number_before("тест"), None);
+        assert_eq!(number_before("..."), None);
+        assert_eq!(number_after("  123мс"), Some(123));
+        assert_eq!(number_after("нет"), None);
     }
 
     #[test]
