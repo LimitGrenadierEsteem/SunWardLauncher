@@ -86,16 +86,21 @@ impl Launcher {
 
 
     pub(super) fn draw_update_prompt(&mut self, ctx: &egui::Context) {
-        if !self.updates.prompt_update || self.running.is_some() || self.engine_picker.installing || self.modal_state().blocks() { return; }
-        let Some(release) = self.updates.update.clone() else { self.updates.prompt_update = false; return; };
-        if let Some(choice) = super::update_dialog::show(ctx, VERSION, &release) {
-            self.updates.prompt_update = false;
-            match choice {
-                super::update_dialog::Choice::Install => self.update_now(ctx),
-                super::update_dialog::Choice::Later => {},
-                super::update_dialog::Choice::SkipVersion => { self.config.skipped_update_version = release.version; self.save(); },
-                super::update_dialog::Choice::DisableNotices => { self.config.auto_update = false; self.save(); },
+        if !self.updates.prompt_update || !self.can_install_release() || self.modal_state().blocks() { return; }
+        let Some(release) = self.updates.update.as_ref() else { self.updates.prompt_update = false; return; };
+        let Some(choice) = super::update_dialog::show(ctx, VERSION, release) else { return; };
+        self.updates.prompt_update = false;
+        match choice {
+            super::update_dialog::Choice::Install => {
+                let release = release.clone();
+                self.install_catalog_release(ctx, release);
             }
+            super::update_dialog::Choice::Later => {},
+            super::update_dialog::Choice::SkipVersion => {
+                self.config.skipped_update_version = release.version.clone();
+                self.save();
+            },
+            super::update_dialog::Choice::DisableNotices => { self.config.auto_update = false; self.save(); },
         }
     }
 

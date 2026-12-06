@@ -1,6 +1,6 @@
 [package]
 name = "scarlettport-launcher"
-version = "12.21.6"
+version = "12.21.7"
 edition = "2021"
 default-run = "PlayGTAVI"
 description = "Sunward PC desktop launcher"

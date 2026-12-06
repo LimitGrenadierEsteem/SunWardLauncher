@@ -26,6 +26,8 @@ mod lifecycle;
 mod updates;
 #[path = "launcher_app/update_dialog.rs"]
 mod update_dialog;
+#[path = "launcher_app/update_style.rs"]
+mod update_style;
 #[path = "launcher_app/release_catalog.rs"]
 mod release_catalog;
 mod art;

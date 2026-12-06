@@ -398,7 +398,7 @@ impl Launcher {
         layout: &PageLayout,
         key: egui::Id,
     ) {
-        if !layout.home() && !layout.settings && !is_tools_page(layout.page) {
+        if !layout.home() && !layout.settings && layout.page != Page::Updates && !is_tools_page(layout.page) {
             let drawn = ctx.graphics(|g| {
                 g.get(layer).map_or(0., |l| {
                     l.all_entries()
