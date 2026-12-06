@@ -160,6 +160,14 @@ pub fn new_log() -> PathBuf {
     dir.join(format!("run-{}-{nonce:020}-{}.log", crate::saves::now_stamp(), std::process::id()))
 }
 
+/// Final session summary; called outside the UI thread after output completion.
+pub fn session_diagnostics(path: &Path, started: Option<f64>, complete: bool) -> (Vec<String>, Option<Perf>) {
+    let mut lines = tail(path, if complete { 200_000 } else { 400 });
+    let report = complete.then(|| parse(lines.iter().map(String::as_str), started));
+    let recent = lines.split_off(lines.len().saturating_sub(400));
+    (recent, report)
+}
+
 pub fn last_diagnostics() -> (Vec<String>, Option<Perf>) {
     let Some(path) = last_log() else { return (Vec::new(), None); };
     let mut lines = tail(&path, 20_000);
@@ -236,6 +244,22 @@ mod tests {
         assert_eq!(number_before("..."), None);
         assert_eq!(number_after("  123мс"), Some(123));
         assert_eq!(number_after("нет"), None);
+    }
+
+    #[test]
+    fn final_session_summary_respects_completion_and_tail() {
+        let path = std::env::temp_dir().join(format!("sunward-session-summary-{}-{}.log",
+            std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let mut input = "plain\n".repeat(450);
+        input.push_str("2026-11-25T03:01:42.000Z  INFO scarlett_gpu::host: 3.0 fps, 263.0 ms/frame (x), 4200 draws/frame\n");
+        std::fs::write(&path, &input).unwrap();
+        let (lines, report) = session_diagnostics(&path, None, true);
+        assert_eq!(lines.len(), 400);
+        assert_eq!(report.unwrap().avg_fps, Some(3.));
+        let (partial, report) = session_diagnostics(&path, None, false);
+        assert_eq!(partial, lines);
+        assert!(report.is_none());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

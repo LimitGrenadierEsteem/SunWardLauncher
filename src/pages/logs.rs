@@ -69,30 +69,30 @@ fn scroll_text(
         });
 }
 
+mod filter;
+use filter::LogSelection;
+
 impl Launcher {
-    fn filtered_log_lines(&self,live:bool)->Vec<(&str,LogKind)>{
-        let needle = self.log_filter.trim().to_lowercase();
+    fn log_line(&self,live:bool,index:usize)->(&str,LogKind) {
         if live {
-            self.logs
-                .iter()
-                .filter(|(line, _)| needle.is_empty() || line.to_lowercase().contains(&needle))
-                .map(|(line, kind)| (line.as_str(), *kind))
-                .collect()
+            let (line,kind)=&self.logs[index];
+            (line.as_str(),*kind)
         } else {
-            self.last_log
-                .iter()
-                .filter(|line| needle.is_empty() || line.to_lowercase().contains(&needle))
-                .map(|line| (line.as_str(), LogKind::Out))
-                .collect()
+            (self.last_log[index].as_str(),LogKind::Out)
         }
+    }
+
+    fn filtered_log_lines(&self,ctx:&egui::Context,live:bool)->LogSelection {
+        let count=if live {self.logs.len()} else {self.last_log.len()};
+        filter::selection(ctx,live,self.ui_state.native_revision(),count,&self.log_filter,
+            |i|self.log_line(live,i).0)
     }
     pub(crate) fn logs_toolbar(&mut self,ui:&mut Ui,area:Rect)->f32 {
         let layout = LogsLayout::new(area);
         let p = ui.painter().clone();
         let lang = self.config.language;
-        let model = self.ui_snapshot().logs.clone();
-        let live = model.live;
-        let line_count = model.line_count;
+        let live = !self.logs.is_empty();
+        let line_count = if live {self.logs.len()} else {self.last_log.len()};
         let title = crate::i18n::catalog::message(
             if live { "logs.live" } else { "logs.last" },
             &[("count", &line_count.to_string())],
@@ -108,7 +108,7 @@ impl Launcher {
             true,
         );
 
-        let shown=self.filtered_log_lines(live);
+        let shown=self.filtered_log_lines(ui.ctx(),live);
         let count = format!("{} / {}", shown.len(), line_count);
         p.text(
             pos2(area.right(), area.top() + 4.),
@@ -126,13 +126,12 @@ impl Launcher {
             !shown.is_empty(),
             None,
         ) {
-            ui.ctx().copy_text(
-                shown
-                    .iter()
-                    .map(|(line, _)| *line)
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            );
+            let mut text=String::new();
+            for i in 0..shown.len() {
+                if i!=0 { text.push('\n'); }
+                text.push_str(self.log_line(live,shown.index(i)).0);
+            }
+            ui.ctx().copy_text(text);
         }
         let folder=button(
             ui,
@@ -159,9 +158,9 @@ impl Launcher {
     pub(crate) fn logs_text(&mut self,ui:&mut Ui,area:Rect)->f32{
         let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
         let p=ui.painter().clone();
-        let model=self.ui_snapshot().logs.clone();
-        let live=model.live;let line_count=model.line_count;
-        let shown=self.filtered_log_lines(live);
+        let live=!self.logs.is_empty();
+        let line_count=if live {self.logs.len()} else {self.last_log.len()};
+        let shown=self.filtered_log_lines(ui.ctx(),live);
         card(&p, area, paint_tokens.color(LINE));
         let rect=area.shrink2(vec2(10.,8.));
         if !rect.is_positive() { return area.bottom(); }
@@ -180,16 +179,16 @@ impl Launcher {
         } else {
             // Fixed-height rows let egui skip all off-screen text layout.
             // Full original lines remain available through hover and Copy.
-            let shown=&shown[shown.len().saturating_sub(1500)..];
+            let start=shown.len().saturating_sub(1500);
             let log_font=egui::FontId::monospace(11.5);
             let row_height=child.fonts(|f| f.row_height(&log_font));
             egui::ScrollArea::vertical()
                 .id_salt(("log-virtual",live)).stick_to_bottom(true)
                 .max_height(rect.height()).max_width(rect.width()).auto_shrink([false,false])
-                .show_rows(&mut child,row_height,shown.len(),|ui,range|{
+                .show_rows(&mut child,row_height,shown.len()-start,|ui,range|{
                     ui.set_width((rect.width()-SCROLL_GUTTER).max(1.));
                     for i in range {
-                        let (t,k)=shown[i];
+                        let (t,k)=self.log_line(live,shown.index(start+i));
                         let color=match k {
                             LogKind::Info=>paint_tokens.color(ACCENT),
                             LogKind::Warning=>WARNING,

@@ -211,6 +211,7 @@ pub fn resume_step(saved: Option<usize>, game_ok: bool) -> usize {
 
 pub enum Message {
     StartupDiagnostics(Vec<String>, Option<perf::Perf>),
+    SessionDiagnostics(Option<std::time::SystemTime>, Vec<String>, Option<perf::Perf>),
     Log(String, LogKind),
     Fps(f32),
     Shader { done: u64, total: u64, secs: u64 },

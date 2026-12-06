@@ -20,6 +20,7 @@ pub struct Benchmark {
     auto_start_wall: Option<f64>,
     frame_checked: Option<Instant>,
     frame_samples: Vec<f32>,
+    frame_cache: crate::benchmark_measurement::FrameCache,
     report_paths: report_paths::ReportPaths,
     catalog: Result<crate::benchmark_catalog::Catalog,String>,
     source_index: usize,
@@ -40,7 +41,7 @@ impl Benchmark {
         launcher.fps = None;
         launcher.diagnostics.perf = None;
         let catalog=crate::benchmark_catalog::Catalog::load(std::path::Path::new(&launcher.config.game_path));
-        Self { launcher, mode: 3, duration: 60, duration_edit: "60".into(), started: None, ended_elapsed: None, stopping: false, requested: false, confirm_boot: false, marker: None, report: String::new(), auto_start_wall: None, frame_checked: None, frame_samples: Vec::with_capacity(120), report_paths: Default::default(), catalog, source_index: 0, world_confirmed_at: None, world_profile: false, profile_begin: None }
+        Self { launcher, mode: 3, duration: 60, duration_edit: "60".into(), started: None, ended_elapsed: None, stopping: false, requested: false, confirm_boot: false, marker: None, report: String::new(), auto_start_wall: None, frame_checked: None, frame_samples: Vec::with_capacity(120), frame_cache: Default::default(), report_paths: Default::default(), catalog, source_index: 0, world_confirmed_at: None, world_profile: false, profile_begin: None }
     }
 
     fn stop(&mut self) {
@@ -60,6 +61,7 @@ impl Benchmark {
         self.auto_start_wall = None;
         self.frame_checked = None;
         self.frame_samples.clear();
+        self.frame_cache.clear();
         self.launcher.benchmark_auto_intro = self.mode == 2;
         self.launcher.benchmark_live_world = self.mode == 3;
         self.world_confirmed_at = None;
@@ -182,19 +184,22 @@ impl eframe::App for Benchmark {
             if due {
                 self.frame_checked=Some(now);
                 // One snapshot serves the graph and the automatic state machine.
-                let frames=self.frame_path().and_then(|p|crate::benchmark_measurement::read_frames(&p).ok());
+                let mut cache=std::mem::take(&mut self.frame_cache);
+                let frames=self.frame_path().and_then(|p|cache.refresh(&p).ok());
                 if let Some(frames)=&frames {
                     self.frame_samples.clear();
                     self.frame_samples.extend(frames.iter().rev().filter_map(|f|f.frame_ms.map(|v|v as f32)).filter(|ms|ms.is_finite()&&*ms>0.).take(120));
                     self.frame_samples.reverse();
                 }
-                let frames=frames.as_deref().unwrap_or(&[]);
+                let frames=frames.unwrap_or(&[]);
                 if self.mode==3 { self.poll_world(started,frames); }
                 else if self.mode==2 { self.poll_auto(started,frames); }
+                self.frame_cache=cache;
             }
             if self.mode!=2 && self.mode!=3 && !self.stopping && started.elapsed()>=Duration::from_secs(u64::from(self.duration)) { self.stop(); }
         }
         if self.launcher.running.is_none() && !self.launcher.play_after_build { self.requested = false; if self.marker.take().is_some() {self.report="Observation ended before a manual finish; raw frame log retained.".into();} }
+        if !self.requested { self.frame_cache.clear(); }
         let frame_path = self.frame_path();
         self.report_paths.refresh(frame_path, Instant::now());
         self.draw(ctx);

@@ -267,7 +267,7 @@ impl Launcher {
     /// crash list and the log tail, with personal folders removed.
 
     pub fn game_complete(&self) -> bool {
-        self.game_ok && !self.game_checks.is_empty() && game::missing(&self.game_checks).is_empty()
+        self.game_ok && !self.game_checks.is_empty() && self.game_checks.iter().all(|c| c.size.is_some())
     }
 
     /// The hash the shaders were built for and the hash of the selected engine.
@@ -287,9 +287,13 @@ impl Launcher {
     }
 
     pub fn stage(&self) -> flow::Stage {
+        self.stage_with_completion(self.game_complete())
+    }
+
+    fn stage_with_completion(&self, game_complete: bool) -> flow::Stage {
         let (built_hash, runtime_hash) = self.shader_hashes();
         let stage = flow::stage(&flow::Inputs {
-            game_complete: self.game_complete(),
+            game_complete,
             precompiling: self.running == Some(RunKind::Precompile),
             built_hash: &built_hash,
             runtime_hash: runtime_hash.as_deref(),

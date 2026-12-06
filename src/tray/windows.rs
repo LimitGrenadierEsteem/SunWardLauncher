@@ -46,59 +46,9 @@ fn last_error(operation: &str) -> String {
     format!("{operation}: {}", std::io::Error::last_os_error())
 }
 
-struct Icon(HICON);
-
-impl Drop for Icon {
-    fn drop(&mut self) {
-        // LoadImageW below does not use LR_SHARED: this handle is ours.
-        unsafe { DestroyIcon(self.0) };
-    }
-}
-
-struct Menu(HMENU);
-
-impl Drop for Menu {
-    fn drop(&mut self) {
-        unsafe { DestroyMenu(self.0) };
-    }
-}
-
-struct WindowClass {
-    instance: HINSTANCE,
-    name: Vec<u16>,
-}
-
-impl WindowClass {
-    fn new(proc: WNDPROC) -> Result<Self, String> {
-        let instance = unsafe { GetModuleHandleW(null()) };
-        if instance.is_null() {
-            return Err(last_error("GetModuleHandleW"));
-        }
-        let sequence = CLASS_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let name = wide(&format!(
-            "SunwardPC.TrayReceiver.{}.{}",
-            std::process::id(),
-            sequence
-        ));
-        let class = WNDCLASSW {
-            style: CS_DBLCLKS,
-            lpfnWndProc: proc,
-            hInstance: instance,
-            lpszClassName: name.as_ptr(),
-            ..Default::default()
-        };
-        if unsafe { RegisterClassW(&class) } == 0 {
-            return Err(last_error("RegisterClassW"));
-        }
-        Ok(Self { instance, name })
-    }
-}
-
-impl Drop for WindowClass {
-    fn drop(&mut self) {
-        unsafe { UnregisterClassW(self.name.as_ptr(), self.instance) };
-    }
-}
+#[path = "resources.rs"]
+mod resources;
+use resources::{Icon, Menu, WindowClass};
 
 struct Shared {
     ctx: Context,

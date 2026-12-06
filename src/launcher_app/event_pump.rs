@@ -115,7 +115,7 @@ impl Launcher {
             };
             if !redundant {
                 native_changed = true;
-                for command in self.handle_message(message) {
+                for command in self.handle_message(message, ctx) {
                     self.execute_app_command(command, ctx);
                 }
             }
@@ -129,13 +129,22 @@ impl Launcher {
         if provider_changed || native_changed || budget_exhausted { ctx.request_repaint(); }
     }
 
-    fn handle_message(&mut self, message: Message) -> Vec<AppCommand> {
+    fn handle_message(&mut self, message: Message, ctx: &egui::Context) -> Vec<AppCommand> {
         let mut commands = Vec::new();
         match message {
             Message::StartupDiagnostics(lines, report) => {
                 if self.play_since.is_none() && self.run_log.is_none() {
                     self.last_log = lines;
                     if !benchmark_ui::selected() { self.diagnostics.perf = report; }
+                }
+            }
+            Message::SessionDiagnostics(session, lines, report) => {
+                if self.play_since == session && self.running != Some(RunKind::Play) {
+                    self.last_log = lines;
+                    if let Some(p) = report {
+                        if let Some(l) = p.line() { self.log(format!("Performance: {l}"), LogKind::Info); }
+                        self.diagnostics.perf = Some(p);
+                    }
                 }
             }
             Message::Log(t, k) => {
@@ -209,15 +218,11 @@ impl Launcher {
                         self.diagnostics.crash_log = Some(crash);
                         self.diagnostics.crash_prompt = true;
                     } else if let Some(path) = path {
-                        let lines = perf::tail(&path, 200_000);
-                        self.last_log = lines[lines.len().saturating_sub(400)..].to_vec();
-                        if summary_complete {
-                            let p = perf::parse(lines.iter().map(String::as_str), self.diagnostics.run_tod);
-                            if let Some(l) = p.line() {
-                                self.log(format!("Performance: {l}"), LogKind::Info);
-                            }
-                            self.diagnostics.perf = Some(p);
-                        }
+                        let (session, started, tx, ctx) = (self.play_since, self.diagnostics.run_tod, self.tx.clone(), ctx.clone());
+                        std::thread::spawn(move || {
+                            let (recent, report) = perf::session_diagnostics(&path, started, summary_complete);
+                            if tx.send(Message::SessionDiagnostics(session, recent, report)).is_ok() { ctx.request_repaint(); }
+                        });
                     }
                 }
                 let note = if stop_requested { "Stopped by user.".to_string() } else { match code {

@@ -49,14 +49,19 @@ fn button_font_inner(ui:&mut Ui,rect:Rect,id:impl std::hash::Hash,text:&str,kind
     let text_space = (available - tracking.max(0.) * full_label.chars().count() as f32).max(8.);
     let f = fit_font(ui, full_label, f, text_space, 9.);
     let text = fit(ui, full_label, f.clone(), text_space);
-    let label = p.layout_no_wrap(text.clone(), f.clone(), color);
-    let tw = label.size().x + tracking * text.chars().count() as f32;
+    // Measure and paint the same galley, including actual letter spacing.
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&text, 0., egui::TextFormat { font_id: f, color, extra_letter_spacing: tracking, ..Default::default() });
+    let label = p.layout_job(job);
+    let tw = label.size().x;
     let total = tw + if lead.is_some() { 22. } else { 0. };
     let x0 = draw.center().x - total / 2.;
     if let Some(i) = lead {
         adaptive::dynamic_icon(&p,id.with("lead"),i,pos2(x0+8.,draw.center().y),16.,color);
     }
-    spaced(&p.with_clip_rect(draw), pos2(x0 + if lead.is_some() { 22. } else { 0. }, draw.center().y), Align2::LEFT_CENTER, &text, f, color, tracking);
+    let at = pos2(x0 + if lead.is_some() { 22. } else { 0. }, draw.center().y);
+    let label_rect = Align2::LEFT_CENTER.anchor_size(at, label.size());
+    p.with_clip_rect(draw).galley(label_rect.min, label, color);
     if enabled { hand(ui, &r); }
     if text != full_label { r.on_hover_text(full_label); }
     clicked
@@ -362,7 +367,8 @@ pub fn nav_label_icon_hint(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash, te
     let measured = text_width(ui, text, f.clone());
     if measured > available { f.size = (f.size * available / measured).max(9.); }
     if let Some(i) = lead {
-        let width = text_width(ui, text, f.clone()) + 30.;
+        let width = if measured > available { text_width(ui, text, f.clone()) } else { measured };
+        let width = width + 30.;
         let x = rect.center().x - width / 2.;
         if i == Icon::Gear {
             gear(p, pos2(x + 11., rect.center().y), 22., color, (hover * 0.20 + selected * 0.40) * std::f32::consts::PI);

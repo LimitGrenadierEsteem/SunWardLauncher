@@ -5,6 +5,10 @@ use std::{fs, path::Path};
 #[derive(Debug, Clone, Copy)]
 pub struct Frame { pub id: u64, pub wall_ms: f64, pub frame_ms: Option<f64>, pub draws: u64 }
 
+const HEADER: &str = "frame,after_anchor,wall_ms,anchor_ms,frame_ms,drawn,saved,cut,probe_levels";
+mod frame_cache;
+pub use frame_cache::FrameCache;
+
 pub fn read_frames(path:&Path)->std::io::Result<Vec<Frame>>{
     let data=fs::read_to_string(path)?;
     // Ignore a trailing partial row while the runtime is writing.
@@ -13,10 +17,14 @@ pub fn read_frames(path:&Path)->std::io::Result<Vec<Frame>>{
 }
 fn parse(data:&str)->std::io::Result<Vec<Frame>>{
     let mut lines=data.lines();
-    if lines.next()!=Some("frame,after_anchor,wall_ms,anchor_ms,frame_ms,drawn,saved,cut,probe_levels"){
+    if lines.next()!=Some(HEADER){
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,"Unsupported runtime frame log schema"));
     }
     let mut frames=Vec::new();
+    append_frames(&mut frames, lines);
+    Ok(frames)
+}
+fn append_frames<'a>(frames:&mut Vec<Frame>, lines:impl Iterator<Item=&'a str>){
     for line in lines{
         let mut f=line.split(',');
         let Some(id)=f.next().and_then(|v|v.parse::<u64>().ok()) else {continue};
@@ -26,7 +34,6 @@ fn parse(data:&str)->std::io::Result<Vec<Frame>>{
         let draws=f.next().and_then(|v|v.parse().ok()).unwrap_or(0);
         frames.push(Frame{id,wall_ms:wall,frame_ms:ms,draws});
     }
-    Ok(frames)
 }
 
 pub fn finish(path:&Path,start:u64)->Result<String,String>{

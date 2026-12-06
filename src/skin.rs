@@ -22,45 +22,45 @@ pub fn artwork(ctx: &egui::Context) -> egui::TextureHandle {
     ctx.load_texture("asteria-background", image, egui::TextureOptions::LINEAR)
 }
 
-/// The project's original PNG, filtered once for the header's physical size.
-/// Source pixels stay cached across DPI changes; only one resized texture is kept.
-pub fn header_logo(ctx: &egui::Context, bounds: egui::Vec2) -> Option<(egui::TextureHandle, egui::Vec2)> {
-    let source_key = egui::Id::new("sunward-header-logo-source");
-    let source = match ctx.data(|data| data.get_temp::<Option<Arc<image::RgbaImage>>>(source_key)) {
-        Some(cached) => cached,
-        None => {
-            let decoded = image::load_from_memory(assets::HEADER_LOGO).ok().map(|image| {
-                let mut image = image.to_rgba8();
-                // Filter premultiplied colour so transparent edges do not gain
-                // dark fringes when the large source is reduced to header size.
-                for pixel in image.pixels_mut() {
-                    let alpha = u16::from(pixel[3]);
-                    for channel in &mut pixel.0[..3] {
-                        *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
-                    }
-                }
-                Arc::new(image)
-            });
-            ctx.data_mut(|data| data.insert_temp(source_key, decoded.clone()));
-            decoded
-        }
-    }?;
-    let original = egui::vec2(source.width() as f32, source.height() as f32);
+/// Store only the filtered texture and original dimensions. Decode the PNG
+/// again on a physical size change, rather than retaining full-size RGBA RAM.
+#[derive(Clone)]
+struct HeaderLogo {
+    original: egui::Vec2,
+    physical: [u32; 2],
+    texture: egui::TextureHandle,
+}
+fn logo_size(original: egui::Vec2, bounds: egui::Vec2, ppp: f32) -> (egui::Vec2, [u32; 2]) {
     let size = original * (bounds.x / original.x).min(bounds.y / original.y);
+    (size, [(size.x * ppp).round().max(1.) as u32, (size.y * ppp).round().max(1.) as u32])
+}
+
+pub fn header_logo(ctx: &egui::Context, bounds: egui::Vec2) -> Option<(egui::TextureHandle, egui::Vec2)> {
+    let key = egui::Id::new("sunward-header-logo-compact");
     let ppp = ctx.pixels_per_point();
-    let physical = [
-        (size.x * ppp).round().max(1.) as u32,
-        (size.y * ppp).round().max(1.) as u32,
-    ];
-    let texture_key = egui::Id::new("sunward-header-logo-filtered");
-    if let Some((cached_size, texture)) = ctx.data(|data| data.get_temp::<([u32; 2], egui::TextureHandle)>(texture_key)) {
-        if cached_size == physical {
-            return Some((texture, size));
+    if let Some(cached) = ctx.data(|data| data.get_temp::<Option<HeaderLogo>>(key)) {
+        let cached = cached?;
+        let (size, physical) = logo_size(cached.original, bounds, ppp);
+        if cached.physical == physical {
+            return Some((cached.texture, size));
         }
     }
-    // A direct bilinear sample of the 1312px PNG skipped fine logo detail.
-    // Lanczos reduction integrates that detail before the GPU draws the texture.
-    let mut reduced = image::imageops::resize(source.as_ref(), physical[0], physical[1], image::imageops::FilterType::Lanczos3);
+    let Ok(decoded) = image::load_from_memory(assets::HEADER_LOGO) else {
+        ctx.data_mut(|data| data.insert_temp(key, None::<HeaderLogo>));
+        return None;
+    };
+    let mut source = decoded.into_rgba8();
+    let original = egui::vec2(source.width() as f32, source.height() as f32);
+    let (size, physical) = logo_size(original, bounds, ppp);
+    // Filter premultiplied colour to preserve transparent edges.
+    for pixel in source.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel.0[..3] {
+            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+        }
+    }
+    let mut reduced = image::imageops::resize(&source, physical[0], physical[1], image::imageops::FilterType::Lanczos3);
+    drop(source);
     for pixel in reduced.pixels_mut() {
         let alpha = u32::from(pixel[3]);
         for channel in &mut pixel.0[..3] {
@@ -73,8 +73,20 @@ pub fn header_logo(ctx: &egui::Context, bounds: egui::Vec2) -> Option<(egui::Tex
         [physical[0] as usize, physical[1] as usize], reduced.as_raw(),
     );
     let texture = ctx.load_texture("sunward-header-logo", image, egui::TextureOptions::LINEAR);
-    ctx.data_mut(|data| data.insert_temp(texture_key, (physical, texture.clone())));
+    ctx.data_mut(|data| data.insert_temp(key, Some(HeaderLogo { original, physical, texture: texture.clone() })));
     Some((texture, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn header_logo_size_preserves_aspect_ratio_and_dpi() {
+        let original = egui::vec2(1200., 400.);
+        let (size, pixels) = logo_size(original, egui::vec2(180., 80.), 2.);
+        assert!((size.x - 180.).abs() < 0.001 && (size.y - 60.).abs() < 0.001);
+        assert_eq!(pixels, [360, 120]);
+    }
 }
 
 fn smooth(a: f32, b: f32, value: f32) -> f32 {

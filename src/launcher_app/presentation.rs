@@ -4,13 +4,14 @@ use crate::providers::{reactive::*, view_model::SessionReadiness, modals::ModalS
 use crate::flow::Stage;
 
     fn capture_readiness(launcher: &Launcher) -> SessionReadiness {
-        let stage = launcher.stage();
+        let game_complete = launcher.game_complete();
+        let stage = launcher.stage_with_completion(game_complete);
         let engine_ready = crate::providers::capabilities::CapabilityRegistry::engine_ready(launcher);
         SessionReadiness {
             running: launcher.running,
             stage,
             game_found: launcher.game_ok,
-            game_complete: launcher.game_complete(),
+            game_complete,
             engine_ready,
             shaders_ready: engine_ready && stage == Stage::Ready,
             busy: launcher.engine_picker.installing
@@ -145,9 +146,9 @@ impl Launcher {
         self.ui_state.snapshot().unwrap_or_else(|| Arc::new(capture_snapshot(self)))
     }
     pub(crate) fn editor_view_model(&self)->Arc<providers::view_model::EditorViewModel>{
-        self.ui_snapshot().editor.clone().unwrap_or_else(||Arc::new(providers::bindings::editor_model(&self.config)))
+        self.ui_state.snapshot_ref().and_then(|s|s.editor.clone()).unwrap_or_else(||Arc::new(providers::bindings::editor_model(&self.config)))
     }
     pub(crate) fn session_view_model(&self) -> SessionReadiness {
-        self.ui_snapshot().readiness.unwrap_or_else(|| capture_readiness(self))
+        self.ui_state.snapshot_ref().and_then(|s|s.readiness).unwrap_or_else(|| capture_readiness(self))
     }
 }
