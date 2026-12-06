@@ -15,6 +15,7 @@ pub(super) struct HeaderLayout {
     pub(super) bounds: Rect,
     pub(super) session: Rect,
     pub(super) discord: Rect,
+    pub(super) telegram: Rect,
     pub(super) minimize: Rect,
     pub(super) close: Rect,
 }
@@ -23,10 +24,12 @@ impl HeaderLayout {
         let at = |x: f32, y: f32, w: f32, h: f32| {
             Rect::from_min_size(pos2(r.max.x - x, r.min.y + y), vec2(w, h))
         };
+        let session_width = (r.width() - 740.).clamp(144., 276.);
         Self {
             bounds: Rect::from_min_size(r.min, vec2(r.width(), HEADER_HEIGHT.min(r.height()))),
-            session: at(532., 14., 276., 40.),
-            discord: at(244., 14., 120., 40.),
+            session: at(388. + session_width, 14., session_width, 40.),
+            discord: at(376., 14., 120., 40.),
+            telegram: at(244., 14., 120., 40.),
             minimize: at(100., 12., 38., 44.),
             close: at(54., 12., 38., 44.),
         }
@@ -36,6 +39,7 @@ impl HeaderLayout {
             && !self.minimize.contains(at)
             && !self.close.contains(at)
             && !self.discord.contains(at)
+            && !self.telegram.contains(at)
             && !(session_interactive && self.session.contains(at))
     }
 }
@@ -72,36 +76,45 @@ pub(super) fn window_controls(ui: &mut Ui, header: &HeaderLayout, ctx: &egui::Co
 }
 
 /// Community action: a stable hit rectangle, shared motion/focus, no IPC dependency.
+const TELEGRAM_URL: &str = "https://t.me/KaylaSystems";
 fn discord_button(ui: &mut Ui, rect: Rect, enabled: bool) {
+    community_button(ui, rect, enabled, "Discord", "Join our Discord server",
+        crate::discord::INVITE_URL, font_awesome_glyph(Icon::Discord), Color32::from_rgb(0x58, 0x65, 0xf2));
+}
+fn telegram_button(ui: &mut Ui, rect: Rect, enabled: bool) {
+    community_button(ui, rect, enabled, "Telegram", "Join our Telegram channel",
+        TELEGRAM_URL, '\u{f2c6}', Color32::from_rgb(0x22, 0x9e, 0xd9));
+}
+fn community_button(ui: &mut Ui, rect: Rect, enabled: bool, name: &str, tooltip: &str,
+    url: &str, glyph: char, brand: Color32) {
         let paint_tokens=crate::providers::theme_provider::palette(ui.ctx());
     use crate::i18n::catalog::tr;
     let enabled = enabled && ui.is_enabled();
-    let response = ui.interact(rect, egui::Id::new("discord-community-invite"),
+    let response = ui.interact(rect, egui::Id::new(("community-invite", name)),
         if enabled { egui::Sense::click() } else { egui::Sense::hover() });
     let clicked = crate::pad_nav::clicked(ui, &response, enabled);
-    let label = tr("Join our Discord server");
+    let label = tr(tooltip);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     let feedback = Feedback::read(ui, &response, enabled, clicked);
     let p = ui.painter();
     let draw = feedback.rect(rect);
-    let blurple = Color32::from_rgb(0x58, 0x65, 0xf2);
-    let hover = Color32::from_rgb(0x70, 0x7b, 0xff);
-    let pressed = Color32::from_rgb(0x47, 0x52, 0xc4);
+    let hover = mix(brand, Color32::WHITE, 0.18);
+    let pressed = mix(brand, Color32::BLACK, 0.18);
     let fill = if enabled {
-        mix(mix(blurple, hover, feedback.hover), pressed, feedback.press)
-    } else { mix(paint_tokens.color(BG_200), blurple, 0.3) };
+        mix(mix(brand, hover, feedback.hover), pressed, feedback.press)
+    } else { mix(paint_tokens.color(BG_200), brand, 0.3) };
     p.rect_filled(draw, 8, fill);
     let ink = if enabled { Color32::WHITE } else { TEXT_MUTED };
     let f = font(13., "semibold");
-    let width = text_width(ui, "Discord", f.clone());
+    let width = text_width(ui, name, f.clone());
     let left = draw.center().x - (width + 30.) / 2.;
-    icon(p, Icon::Discord, pos2(left + 10., draw.center().y), 20., ink);
-    p.text(pos2(left + 30., draw.center().y), Align2::LEFT_CENTER, "Discord", f, ink);
-    feedback.finish(p, draw, 8., blurple);
+    p.text(pos2(left + 10., draw.center().y), Align2::CENTER_CENTER, glyph, font(20., "brands"), ink);
+    p.text(pos2(left + 30., draw.center().y), Align2::LEFT_CENTER, name, f, ink);
+    feedback.finish(p, draw, 8., brand);
     if enabled { hand(ui, &response); }
-    response.on_hover_text(format!("{label}\n{}", crate::discord::INVITE_URL));
+    response.on_hover_text(format!("{label}\n{url}"));
     if clicked {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(crate::discord::INVITE_URL));
+        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
     }
 }
 
@@ -118,12 +131,12 @@ mod header_tests {
             }
             assert!(!h.draggable(pos2(x, 69.), false));
         }
-        for rect in [h.minimize, h.close, h.discord] {
+        for rect in [h.minimize, h.close, h.discord, h.telegram] {
             assert!(!h.draggable(rect.center(), false));
         }
         assert!(h.draggable(h.session.center(), false));
         assert!(!h.draggable(h.session.center(), true));
-        assert!(h.draggable(pos2(695., 45.), true));
+        assert!(h.draggable(pos2(570., 45.), true));
         assert!(!h.draggable(pos2(-1., 20.), false));
     }
 
@@ -132,6 +145,10 @@ mod header_tests {
         for width in [900., 1240., 1920.] {
             let h = HeaderLayout::new(Rect::from_min_size(pos2(0., 0.), vec2(width, 620.)));
             assert!(h.bounds.contains_rect(h.discord));
+            assert!(h.bounds.contains_rect(h.telegram));
+            assert!(h.discord.right() < h.telegram.left());
+            assert!(h.telegram.right() < h.minimize.left());
+            assert!(!h.draggable(h.telegram.center(), true));
             assert!(h.discord.left() >= 350.);
             assert!(h.session.right() < h.discord.left());
             assert!(!h.draggable(h.discord.center(), true));
@@ -144,18 +161,23 @@ mod header_tests {
         crate::theme::install(&ctx);
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             assert_eq!(font_awesome_glyph(Icon::Discord), '\u{f392}');
-            ctx.fonts(|fonts| assert!(fonts.has_glyph(&font(20., "brands"), font_awesome_glyph(Icon::Discord))));
+            ctx.fonts(|fonts| {
+                assert!(fonts.has_glyph(&font(20., "brands"), font_awesome_glyph(Icon::Discord)));
+                assert!(fonts.has_glyph(&font(20., "brands"), '\u{f2c6}'));
+            });
         });
     }
 
     #[test]
     fn discord_invite_opens_only_on_enabled_click() {
         use egui::{Event, Modifiers, PointerButton, RawInput, OutputCommand};
+        for telegram in [false, true] {
         for enabled in [false, true] {
             let ctx = egui::Context::default();
             crate::theme::install(&ctx);
             let screen = Rect::from_min_size(pos2(0., 0.), vec2(900., 620.));
-            let rect = HeaderLayout::new(screen).discord;
+            let layout = HeaderLayout::new(screen);
+            let rect = if telegram { layout.telegram } else { layout.discord };
             for step in 0..3 {
                 let mut input = RawInput { screen_rect: Some(screen), ..Default::default() };
                 input.events.push(Event::PointerMoved(rect.center()));
@@ -166,14 +188,15 @@ mod header_tests {
                     });
                 }
                 let out = ctx.run(input, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| discord_button(ui, rect, enabled));
+                    egui::CentralPanel::default().show(ctx, |ui| if telegram { telegram_button(ui, rect, enabled) } else { discord_button(ui, rect, enabled) });
                 });
                 let urls: Vec<_> = out.platform_output.commands.iter().filter_map(|c| match c {
                     OutputCommand::OpenUrl(url) => Some(url.url.as_str()), _ => None,
                 }).collect();
-                if enabled && step == 2 { assert_eq!(urls, [crate::discord::INVITE_URL]); }
+                if enabled && step == 2 { assert_eq!(urls, [if telegram { TELEGRAM_URL } else { crate::discord::INVITE_URL }]); }
                 else { assert!(urls.is_empty()); }
             }
+        }
         }
     }
 
@@ -259,6 +282,7 @@ impl Launcher {
         let blocked = self.confirm_precompile || self.engine_picker.open
             || self.diagnostics.crash_prompt || self.launch_modal_open();
         discord_button(ui, header.discord, !blocked);
+        telegram_button(ui, header.telegram, !blocked);
         if active {
             self.session_pill(ui, header.session);
         }

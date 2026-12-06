@@ -6,6 +6,10 @@ use crate::providers::ui_schema::{ToggleSetting, ToggleSpec, MOTION_TOGGLE, AUTO
 use crate::{game, VERSION};
 use eframe::egui::{self, pos2, vec2, Align2, Rect, Stroke, Ui};
 
+fn standard_option_row(c: Rect, top: f32) -> Rect {
+    Rect::from_min_size(pos2(c.min.x, top), vec2(c.width().min(640.), 58.))
+}
+
 impl Launcher {
     fn option_toggle(&mut self, ui: &mut Ui, row: Rect, spec: &ToggleSpec) -> bool {
         crate::providers::components::ComponentRegistry::setting_row(ui, row, spec.id, spec.title, spec.detail, 70., None);
@@ -33,7 +37,7 @@ impl Launcher {
 
     fn settings_theme(&mut self, ui: &mut Ui, c: Rect) {
         use crate::providers::theme_provider::ThemeId;
-        let row = Rect::from_min_size(pos2(c.min.x,c.min.y + 26.), vec2(c.width().min(640.),58.));
+        let row = standard_option_row(c, c.min.y + 26.);
         let (title, detail) = match self.config.language {
             crate::i18n::Language::Ru => ("Оформление", "Локальная тема лаунчера, без изменения настроек игры."),
             crate::i18n::Language::Fr => ("Apparence", "Thème local, sans modifier les paramètres du jeu."),
@@ -59,7 +63,7 @@ impl Launcher {
 
     fn settings_language(&mut self, ui: &mut Ui, c: Rect) {
         let language_row =
-            Rect::from_min_size(pos2(c.min.x, c.min.y + 26.), vec2(c.width().min(640.), 58.));
+            standard_option_row(c, c.min.y + 26.);
         setting_row(
             ui,
             language_row,
@@ -99,7 +103,7 @@ impl Launcher {
 
     fn settings_accessibility(&mut self, ui: &mut Ui, c: Rect) {
         let motion_row =
-            Rect::from_min_size(pos2(c.min.x, c.min.y + 26.), vec2(c.width().min(640.), 58.));
+            standard_option_row(c, c.min.y + 26.);
         if self.option_toggle(ui, motion_row, &MOTION_TOGGLE) {
             crate::motion::set_reduced(ui.ctx(), self.config.reduced_motion);
         }
@@ -107,13 +111,10 @@ impl Launcher {
     }
 
     fn settings_play_options(&mut self, ui: &mut Ui, c: Rect) -> f32 {
-        let row = Rect::from_min_size(pos2(c.min.x, c.min.y + 28.), vec2(c.width().min(640.), 58.));
+        let row = standard_option_row(c, c.min.y + 28.);
         self.option_toggle(ui, row, &AUTO_MENU_TOGGLE);
 
-        let row = Rect::from_min_size(
-            pos2(c.min.x, row.max.y + 10.),
-            vec2(c.width().min(640.), 58.),
-        );
+        let row = standard_option_row(c, row.max.y + 10.);
         let sub = crate::i18n::catalog::message(
             "shader.timeout",
             &[("seconds", &self.editor_view_model().shader_timeout.to_string())],

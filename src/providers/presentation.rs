@@ -147,138 +147,11 @@ fn unique_screens<'de,D:serde::Deserializer<'de>>(d:D)->Result<BTreeMap<Target,N
     }
     d.deserialize_map(Visitor)
 }
-#[derive(Default)]
-struct Validation{
-    ids:BTreeSet<String>,actions:BTreeSet<ActionId>,count:usize,links:usize,hero:usize,archive:usize,brand:usize,
-    session_rows:BTreeSet<SessionRowKind>,session_preset:usize,blocks:BTreeSet<BlockId>,
-}
-fn bounded(value:f32,min:f32,max:f32)->bool{value.is_finite()&&(min..=max).contains(&value)}
-fn permutation<T:Ord+Copy>(items:&[T],required:&[T])->bool{
-    items.len()==required.len()&&items.iter().copied().collect::<BTreeSet<_>>()==required.iter().copied().collect()
-}
-fn walk(node:&Node,target:Target,depth:usize,v:&mut Validation)->Result<(),String>{
-    v.count+=1;
-    if depth>MAX_DEPTH||v.count>MAX_NODES{return Err("Presentation tree exceeds depth or node limit.".into());}
-    if node.id.is_empty()||node.id.len()>64||!node.id.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'-'||c==b'_')||!v.ids.insert(node.id.clone()){
-        return Err("Invalid or duplicate component ID.".into());
-    }
-    use Element::*;
-    match &node.element{
-        Native{slot}=>if depth!=0||target.declarative()||*slot!=target{return Err("Invalid native slot.".into());},
-        Deck{placements}=>{
-            if target!=Target::Home||depth!=0||placements.len()!=target.required_blocks().len(){return Err("Invalid home deck.".into());}
-            let mut intervals=Vec::new();
-            for p in placements{
-                let Some(h)=p.block.home_height()else{return Err("Invalid home component.".into());};
-                if !v.blocks.insert(p.block)||!bounded(p.y,0.,446.-h){return Err("Duplicate or out-of-range deck component.".into());}
-                intervals.push((p.y,p.y+h));
-            }
-            intervals.sort_by(|a,b|a.0.total_cmp(&b.0));
-            if intervals.windows(2).any(|p|p[0].1>p[1].0){return Err("Home components overlap.".into());}
-        }
-        Block{block}=>{
-            if target==Target::Home||!target.required_blocks().contains(block)||!v.blocks.insert(*block){return Err("Invalid or duplicate component region.".into());}
-        }
-        DisplayGrid{rows}=>if target!=Target::DisplaySettings||depth!=0||!permutation(rows,&DisplayField::ALL){return Err("Invalid display editor rows.".into());},
-        RuntimeSections{sections}=>if target!=Target::RuntimeSettings||depth!=0||!permutation(sections,&RuntimeSection::ALL){return Err("Invalid runtime editor groups.".into());},
-        FeatureSections{sections}=>if target!=Target::FeatureSettings||depth!=0||!permutation(sections,&FeatureSection::ALL){return Err("Invalid feature editor groups.".into());},
-        Column{gap,children}=>{
-            if !bounded(*gap,0.,32.)||children.is_empty()||children.len()>16{return Err("Invalid column.".into());}
-            // A fill component must be the last child, otherwise later
-            // controls could be drawn beyond an independently clipped pane.
-            for (i,c) in children.iter().enumerate(){
-                if fills(c)&&i+1!=children.len(){return Err("Fill component must be last in its column.".into());}
-                walk(c,target,depth+1,v)?;
-            }
-        }
-        Split{ratio,gap,left,right}=>{
-            if !bounded(*ratio,0.25,0.75)||!bounded(*gap,0.,24.){return Err("Invalid split geometry.".into());}
-            walk(left,target,depth+1,v)?;walk(right,target,depth+1,v)?;
-        }
-        Caption{source}=>if !source.allowed(target){return Err("Unknown binding for this screen.".into());},
-        Text{source,max_width}=>if !source.allowed(target)||!bounded(*max_width,120.,1080.){return Err("Invalid text binding or width.".into());},
-        Spacer{height}=>if !bounded(*height,0.,64.){return Err("Invalid spacer height.".into());},
-        Rule{}=>{},
-        Brand{}=>{if target!=Target::About||v.brand!=0{return Err("Invalid brand component.".into());}v.brand+=1;}
-        Actions{items}=>{
-            if target!=Target::About||items.is_empty()||items.len()>2{return Err("Invalid action group.".into());}
-            for a in items{if !v.actions.insert(*a){return Err("Duplicate action.".into());}}
-        }
-        Links{}=>{if target!=Target::Links||v.links!=0{return Err("Invalid links collection.".into());}v.links+=1;}
-        NewsHero{}=>{if target!=Target::News||v.hero!=0{return Err("Invalid featured-news component.".into());}v.hero+=1;}
-        NewsArchive{}=>{if target!=Target::News||v.archive!=0{return Err("Invalid news archive.".into());}v.archive+=1;}
-        SessionRow{source}=>{if target!=Target::Session||!v.session_rows.insert(*source){return Err("Invalid or duplicate session row.".into());}}
-        SessionPreset{}=>{if target!=Target::Session||v.session_preset!=0{return Err("Invalid session preset.".into());}v.session_preset+=1;}
-    }
-    Ok(())
-}
-fn fills(node:&Node)->bool{
-    match &node.element{
-        Element::NewsHero{}|Element::NewsArchive{}=>true,
-        Element::Block{block}=>block.fills(),
-        Element::Column{children,..}=>children.iter().any(fills),
-        Element::Split{left,right,..}=>fills(left)||fills(right),
-        _=>false,
-    }
-}
-fn min_width(node:&Node)->f32{
-    use Element::*;
-    match &node.element{
-        Column{children,..}=>children.iter().map(min_width).fold(0.,f32::max),
-        Split{ratio,gap,left,right}=>*gap+(min_width(left)/ratio).max(min_width(right)/(1.-ratio)),
-        Links{}=>350.,NewsHero{}|NewsArchive{}=>240.,Brand{}=>200.,
-        SessionRow{..}|SessionPreset{}=>500.,Actions{..}=>180.,Text{..}|Caption{..}=>120.,Block{block}=>block.min_width(),_=>0.,
-    }
-}
-fn news_min_height(node:&Node)->f32{
-    use Element::*;
-    match &node.element{
-        Column{gap,children}=>children.iter().map(news_min_height).sum::<f32>()+gap*children.len().saturating_sub(1) as f32,
-        Split{left,right,..}=>news_min_height(left).max(news_min_height(right)),
-        NewsHero{}|NewsArchive{}=>240.,Caption{..}=>20.,Spacer{height}=>*height,Rule{}=>1.,Block{block}=>block.min_height(),_=>20.,
-    }
-}
-fn validate(target:Target,root:&Node)->Result<(),String>{
-    let mut v=Validation::default();walk(root,target,0,&mut v)?;
-    if min_width(root)>620.||target==Target::News&&news_min_height(root)>420.
-        ||matches!(target,Target::Files|Target::Saves|Target::Logs)&&news_min_height(root)>420.
-        ||matches!(target,Target::Welcome|Target::Setup)&&news_min_height(root)>518.{
-        return Err("Presentation does not fit the minimum viewport.".into());
-    }
-    if target.block_target()&&(v.blocks.len()!=target.required_blocks().len()||target.required_blocks().iter().any(|b|!v.blocks.contains(b))){
-        return Err("A required component region is missing.".into());
-    }
-    match target{
-        Target::Home if !matches!(root.element,Element::Deck{..})=>return Err("Home requires a bounded deck.".into()),
-        Target::DisplaySettings if !matches!(root.element,Element::DisplayGrid{..})=>return Err("Display requires an editor grid.".into()),
-        Target::RuntimeSettings if !matches!(root.element,Element::RuntimeSections{..})=>return Err("Runtime requires editor sections.".into()),
-        Target::FeatureSettings if !matches!(root.element,Element::FeatureSections{..})=>return Err("Features requires editor sections.".into()),
-        _=>{}
-    }
-    // Keep launch/verification/runtime guards and critical native controls
-    // intact. Only migrated content targets are externally configurable.
-    if !target.declarative()&&!matches!(root.element,Element::Native{slot} if slot==target){
-        return Err("Critical screen must retain its native slot.".into());
-    }
-    match target{
-        Target::Links if v.links!=1=>Err("Links collection is required.".into()),
-        Target::News if v.hero!=1||v.archive!=1=>Err("Both news collections are required.".into()),
-        Target::About if v.brand!=1||v.actions.len()!=4=>Err("About must preserve brand and local actions.".into()),
-        Target::Session if v.session_rows.len()!=SessionRowKind::ALL.len()||v.session_preset!=1=>Err("Session must preserve all status rows and the preset control.".into()),
-        _=>Ok(()),
-    }
-}
-fn parse(bytes:&[u8],local:bool)->Result<Package,String>{
-    if bytes.len()>MAX_BYTES{return Err("Presentation package exceeds 64 KiB.".into());}
-    let p:Package=serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
-    if p.schema!=1||p.screens.is_empty()||p.screens.len()>Target::ALL.len(){return Err("Unsupported presentation package.".into());}
-    for (&target,root) in &p.screens{
-        if local&&!target.declarative(){return Err("Local packages may only replace migrated screens.".into());}
-        validate(target,root)?;
-    }
-    if !local&&Target::ALL.iter().any(|t|!p.screens.contains_key(t)){return Err("Bundled presentation is incomplete.".into());}
-    Ok(p)
-}
+mod validation;
+use validation::parse;
+#[cfg(test)]
+use validation::validate;
+
 const RELOAD_INTERVAL:Duration=Duration::from_secs(1);
 const MAX_PACKAGES:usize=32;
 const EXAMPLE:&[u8]=include_bytes!("../../docs/presentation-packages/screens.example.json");
@@ -329,6 +202,8 @@ pub trait PresentationProvider:Send+Sync{
 }
 pub struct LocalPresentation{
     builtin:Trees,local:Option<PathBuf>,read_only:bool,state:Mutex<PackageState>,
+    // Serialize writers independently of the snapshot read lock.
+    writer:Mutex<()>,
 }
 impl LocalPresentation{
     #[cfg(test)]
@@ -340,7 +215,7 @@ impl LocalPresentation{
         let provider=Self{state:Mutex::new(PackageState{
             trees:builtin.clone(),status:PackageStatus{source,revision:0,overrides:0,error:None,packages:Vec::new(),writable:local.is_some()&&!read_only},
             next:None,last:None,
-        }),builtin,local,read_only};
+        }),builtin,local,read_only,writer:Mutex::new(())};
         if let Some(path)=provider.selection_path(){
             if path.exists(){
                 let selection=read_bounded(&path,1024).and_then(|b|serde_json::from_slice::<Selection>(&b).map_err(|_|"Invalid package selection.".to_owned()))
@@ -387,40 +262,61 @@ impl LocalPresentation{
         Ok((trees,count,Some(bytes)))
     }
     fn reload_at(&self,now:Instant,force:bool)->bool{
+        // Non-forced UI polling never waits behind a package writer.
+        let _writer=if force{
+            self.writer.lock().unwrap_or_else(|e|e.into_inner())
+        }else{
+            match self.writer.try_lock(){
+                Ok(guard)=>guard,
+                Err(std::sync::TryLockError::Poisoned(e))=>e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock)=>return false,
+            }
+        };
+        let source={
+            let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
+            if !force&&state.next.is_some_and(|t|now<t){return false;}
+            state.next=Some(now+RELOAD_INTERVAL);
+            state.status.source.clone()
+        };
+        let packages=force.then(||self.scan());
+        let input=self.source_path(&source).map(|path|read_bounded(&path,MAX_BYTES));
+        let changed_input={
+            let state=self.state.lock().unwrap_or_else(|e|e.into_inner());
+            input.is_some()&&state.last.as_ref()!=input.as_ref()
+        };
+        let parsed=if changed_input{
+            input.as_ref().map(|value|match value{
+                Ok(bytes)=>parse(bytes,true).map(|package|{
+                    let count=package.screens.len();
+                    let mut trees=self.builtin.clone();
+                    trees.extend(shared_trees(package));
+                    (trees,count)
+                }),
+                Err(error)=>Err(error.clone()),
+            })
+        }else{None};
         let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
-        if !force&&state.next.is_some_and(|t|now<t){return false;}
-        state.next=Some(now+RELOAD_INTERVAL);
         let mut changed=false;
-        if force{
-            let packages=self.scan();
+        if let Some(packages)=packages{
             changed=packages!=state.status.packages;
             state.status.packages=packages;
         }
-        let Some(path)=self.source_path(&state.status.source)else{
-            if changed{state.status.revision=state.status.revision.saturating_add(1);}
-            return changed;
-        };
-        let input=read_bounded(&path,MAX_BYTES);
-        if !force&&state.last.as_ref()==Some(&input){return changed;}
-        if state.last.as_ref()!=Some(&input){
-            let parsed=match &input{Ok(bytes)=>parse(bytes,true),Err(e)=>Err(e.clone())};
+        if let Some(parsed)=parsed{
             match parsed{
-                Ok(package)=>{
-                    state.status.overrides=package.screens.len();
-                    let mut trees=self.builtin.clone();
-                    trees.extend(shared_trees(package));
+                Ok((trees,count))=>{
+                    state.status.overrides=count;
                     state.trees=trees;state.status.error=None;changed=true;
                 }
                 Err(error)=>{
-                    // A missing file on first start simply leaves bundled
-                    // screens active; a live failure never replaces a good tree.
-                    let error=if state.status.overrides==0&&error=="Package file is unavailable."&&matches!(state.status.source,PackageSource::Local{}){
+                    // A missing initial local file leaves bundled screens active.
+                    // Failed live reloads retain the last validated tree.
+                    let error=if state.status.overrides==0&&error=="Package file is unavailable."&&matches!(source,PackageSource::Local{}){
                         None
                     }else{Some(error)};
                     changed|=state.status.error!=error;state.status.error=error;
                 }
             }
-            state.last=Some(input);
+            state.last=input;
         }
         if changed{state.status.revision=state.status.revision.saturating_add(1);}
         changed
@@ -433,11 +329,12 @@ impl PresentationProvider for LocalPresentation{
     fn select(&self,source:PackageSource)->Result<(),String>{
         if self.read_only{return Err("Presentation package selection is read-only.".into());}
         let path=self.selection_path().ok_or("No local presentation directory.")?;
-        let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
+        let _writer=self.writer.lock().unwrap_or_else(|e|e.into_inner());
         let (trees,count,input)=self.candidate(&source)?;
         let bytes=serde_json::to_vec_pretty(&Selection{schema:1,source:source.clone()}).map_err(|e|e.to_string())?;
         std::fs::create_dir_all(path.parent().ok_or("No package parent directory.")?).map_err(|e|e.to_string())?;
         crate::config_store::save_snapshot(&path,&bytes,||Ok(())).map_err(|e|e.to_string())?;
+        let mut state=self.state.lock().unwrap_or_else(|e|e.into_inner());
         state.trees=trees;state.last=input.map(Ok);
         state.status.source=source;state.status.overrides=count;state.status.error=None;
         state.status.revision=state.status.revision.saturating_add(1);
@@ -465,6 +362,14 @@ impl PresentationProvider for LocalPresentation{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn snapshot_reads_and_polling_do_not_wait_for_writer(){
+        let p=LocalPresentation::new(None);
+        let before=p.tree(Target::Home);
+        let _writer=p.writer.lock().unwrap();
+        assert!(!p.refresh(false));
+        assert!(Arc::ptr_eq(&before,&p.tree(Target::Home)));
+        assert_eq!(p.status().overrides,0);
+    }
     #[test]fn deck_and_editor_groups_preserve_required_non_overlapping_controls(){
         let mut p:serde_json::Value=serde_json::from_str(BUILTIN).unwrap();
         p["screens"]["home"]["element"]["placements"][1]["y"]=serde_json::json!(10.);

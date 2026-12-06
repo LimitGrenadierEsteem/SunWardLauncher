@@ -54,6 +54,8 @@ impl Launcher {
         }
         let game_edit = config.game_path.clone();
         let sys = providers.hardware.system();
+        let sync_diagnostics = profiling || std::env::args().any(|a| a.starts_with("--screenshot="));
+        let (last_log, last_perf) = if sync_diagnostics { perf::last_diagnostics() } else { (Vec::new(), None) };
         let l = Launcher {
             providers: providers.clone(),
             command_bus: providers::commands::CommandBus::new(cc.egui_ctx.clone()),
@@ -104,7 +106,7 @@ impl Launcher {
                 stop_reason: None,
                 report_copied: None,
                 diagnostic_launch_pending: std::env::args().any(|arg| arg == "--launch-diagnostics" || arg == "--launch-diagnostics-debug"),
-                perf: perf::last_log().map(|path| perf::parse(perf::tail(&path, 20_000).iter().map(String::as_str), None)).filter(|report| report.line().is_some()),
+                perf: last_perf,
                 run_tod: None,
             },
             wizard: WizardState {
@@ -170,7 +172,7 @@ impl Launcher {
             crashes: None,
             crashes_busy: false,
             log_filter: String::new(),
-            last_log: perf::last_log().map(|p| perf::tail(&p, 400)).unwrap_or_default(),
+            last_log,
             run_log: None,
             fps_control_file: None,
             play_output: None,
@@ -185,6 +187,14 @@ impl Launcher {
         }
         if !profiling { l.unpack_runtime(); }
         let mut l = l;
+        if !sync_diagnostics {
+            let tx = l.tx.clone();
+            let ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || {
+                let (lines, report) = perf::last_diagnostics();
+                if tx.send(Message::StartupDiagnostics(lines, report)).is_ok() { ctx.request_repaint(); }
+            });
+        }
         if !profiling && !benchmark_ui::selected() && l.config.auto_update && l.updates.update_note.is_empty() {
             l.check_update();
         }
@@ -282,7 +292,7 @@ impl eframe::App for Launcher {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let mut timing = self.ui_profile.begin_frame();
-        i18n::catalog::set_language(self.config.language);
+        if i18n::catalog::language() != self.config.language { i18n::catalog::set_language(self.config.language); }
         self.pump(ctx);
         if !ui_profile::enabled() && !self.hidden_to_tray && !self.managed_selected() {
             let target = self.capability_target();

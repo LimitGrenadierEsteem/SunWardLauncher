@@ -149,22 +149,72 @@ pub fn new_log() -> PathBuf {
     dir.join(format!("run-{}-{nonce:020}-{}.log", crate::saves::now_stamp(), std::process::id()))
 }
 
-pub fn last_log() -> Option<PathBuf> {
-    let mut logs: Vec<PathBuf> = std::fs::read_dir(logs_dir()).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "log")).collect();
-    logs.sort();
-    logs.pop()
+pub fn last_diagnostics() -> (Vec<String>, Option<Perf>) {
+    let Some(path) = last_log() else { return (Vec::new(), None); };
+    let mut lines = tail(&path, 20_000);
+    let report = parse(lines.iter().map(String::as_str), None);
+    let report = report.line().is_some().then_some(report);
+    let recent = lines.split_off(lines.len().saturating_sub(400));
+    (recent, report)
 }
 
-/// The last `n` lines of a file.
+pub fn last_log() -> Option<PathBuf> {
+    std::fs::read_dir(logs_dir()).ok()?.flatten().map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "log")).max()
+}
+
+/// Read only the suffix needed for the last n lines, even for large logs.
 pub fn tail(path: &Path, n: usize) -> Vec<String> {
-    let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let lines: Vec<String> = text.lines().map(strip_ansi).collect();
-    lines[lines.len().saturating_sub(n)..].to_vec()
+    use std::io::{Read, Seek, SeekFrom};
+    fn read_tail(path: &Path, n: usize) -> std::io::Result<Vec<String>> {
+        if n == 0 { return Ok(Vec::new()); }
+        let mut file = std::fs::File::open(path)?;
+        let end = file.metadata()?.len();
+        let mut pos = end;
+        let mut remaining = n;
+        let mut start = 0;
+        let mut block = [0u8; 8192];
+        'scan: while pos > 0 {
+            let count = pos.min(block.len() as u64) as usize;
+            pos -= count as u64;
+            file.seek(SeekFrom::Start(pos))?;
+            file.read_exact(&mut block[..count])?;
+            for i in (0..count).rev() {
+                let absolute = pos + i as u64;
+                // str::lines does not return a trailing empty line.
+                if block[i] == b'\n' && absolute + 1 != end {
+                    remaining -= 1;
+                    if remaining == 0 { start = absolute + 1; break 'scan; }
+                }
+            }
+        }
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = Vec::new();
+        file.take(end - start).read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes).lines().map(strip_ansi).collect())
+    }
+    read_tail(path, n).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_tail_matches_original_line_semantics() {
+        let path = std::env::temp_dir().join(format!("sunward-tail-{}-{}.log",
+            std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let long = "x".repeat(17_000);
+        for input in ["".to_owned(), "\n".into(), "one\n\ntwo\n".into(), "a\r\nb\r\n".into(),
+            format!("start\n{long}\n\u{1b}[31mred\u{1b}[0m\nlast"), format!("{long}\n\n")] {
+            std::fs::write(&path, &input).unwrap();
+            let all: Vec<_> = input.lines().map(strip_ansi).collect();
+            for n in [0usize, 1, 2, 3, 10] {
+                assert_eq!(tail(&path, n), all[all.len().saturating_sub(n)..]);
+            }
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn parses_intervals() {

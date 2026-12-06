@@ -203,12 +203,7 @@ fn walk(dir: &Path, rep: &mut Report, empty: &mut Vec<PathBuf>, broken: &mut Vec
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
-        if is_link(&p) {
-            if let Err(err) = std::fs::metadata(&p) {
-                broken.push((p, err.to_string()));
-                continue;
-            }
-        }
+        // A single following metadata lookup handles regular entries and broken links.
         match std::fs::metadata(&p) {
             Ok(m) if m.is_dir() => {
                 if depth < 12 {

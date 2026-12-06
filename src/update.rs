@@ -246,6 +246,8 @@ pub fn download(r: &Release, progress: &dyn Fn(u64, u64)) -> Result<(), String> 
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
     let mut got = 0u64;
+    let mut reported = 0u64;
+    let mut last_report = std::time::Instant::now();
     loop {
         let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
         if n == 0 {
@@ -254,8 +256,13 @@ pub fn download(r: &Release, progress: &dyn Fn(u64, u64)) -> Result<(), String> 
         hasher.update(&buf[..n]);
         std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| e.to_string())?;
         got += n as u64;
-        progress(got, total);
+        if reported == 0 || last_report.elapsed() >= std::time::Duration::from_millis(100) {
+            progress(got, total);
+            reported = got;
+            last_report = std::time::Instant::now();
+        }
     }
+    if got != reported { progress(got, total); }
     drop(out);
     let have: String = hasher
         .finalize()

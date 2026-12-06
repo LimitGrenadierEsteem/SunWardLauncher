@@ -83,6 +83,7 @@ impl Launcher {
             self.cache_free = Some((Instant::now(), self.providers.files.free_space(std::path::Path::new(self.config.cache_dir.trim()))));
         }
         use crate::providers::web::events::Event;
+        let mut provider_changed = false;
         for event in self.provider_events.drain() {
             match event {
                 Event::ConfigChanged(change) => {
@@ -96,22 +97,33 @@ impl Launcher {
                 Event::UiStateChanged(_) => continue,
                 Event::CatalogChanged | Event::AccountChanged | Event::CloudConfigChanged => {}
             }
-            ctx.request_repaint();
+            provider_changed = true;
         }
         let mut native_changed = false;
-        while let Ok(message) = self.rx.try_recv() {
+        let started = Instant::now();
+        // Bound each pass without dequeuing messages that cannot be handled.
+        for _ in 0..128 {
+            let Ok(message) = self.rx.try_recv() else { break };
             native_changed = true;
             for command in self.handle_message(message) {
                 self.execute_app_command(command, ctx);
             }
-            ctx.request_repaint();
+            if started.elapsed() >= std::time::Duration::from_millis(4) { break; }
         }
         if native_changed { self.ui_state.invalidate_native(); }
+        // Coalesce wakeups; preserve FIFO message and command processing.
+        if provider_changed || native_changed { ctx.request_repaint(); }
     }
 
     fn handle_message(&mut self, message: Message) -> Vec<AppCommand> {
         let mut commands = Vec::new();
         match message {
+            Message::StartupDiagnostics(lines, report) => {
+                if self.play_since.is_none() && self.run_log.is_none() {
+                    self.last_log = lines;
+                    if !benchmark_ui::selected() { self.diagnostics.perf = report; }
+                }
+            }
             Message::Log(t, k) => {
                 parse_line(&t, &self.tx);
                 if self.running == Some(RunKind::Play) {
