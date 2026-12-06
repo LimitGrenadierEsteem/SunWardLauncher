@@ -2,8 +2,27 @@
 use super::installed::engine_card;
 use super::*;
 
+#[derive(Default)]
+pub(super) struct CatalogCache {
+    verified: Option<Vec<String>>,
+    filtered: Option<(String, bool, Vec<String>)>,
+}
+
 impl Picker {
+    fn invalidate_catalog_cache(&mut self) {
+        *self.catalog_cache.get_mut() = CatalogCache::default();
+    }
+
     pub(super) fn verified_repos(&self) -> Vec<String> {
+        if let Some(repos) = &self.catalog_cache.borrow().verified {
+            return repos.clone();
+        }
+        let repos = self.compute_verified_repos();
+        self.catalog_cache.borrow_mut().verified = Some(repos.clone());
+        repos
+    }
+
+    fn compute_verified_repos(&self) -> Vec<String> {
         // Keep the built-in order, then add successful custom repositories.
         // Redirected aliases of an already listed source are not duplicated.
         let mut canonical = std::collections::BTreeSet::new();
@@ -21,6 +40,17 @@ impl Picker {
     }
 
     pub(super) fn filtered_repos(&self) -> Vec<String> {
+        if let Some((query, zip_only, repos)) = &self.catalog_cache.borrow().filtered {
+            if query == &self.query && *zip_only == self.zip_only {
+                return repos.clone();
+            }
+        }
+        let repos = self.compute_filtered_repos();
+        self.catalog_cache.borrow_mut().filtered = Some((self.query.clone(), self.zip_only, repos.clone()));
+        repos
+    }
+
+    fn compute_filtered_repos(&self) -> Vec<String> {
         let terms: Vec<_> = self
             .query
             .split_whitespace()
@@ -33,6 +63,7 @@ impl Picker {
                 if self.zip_only && m.assets.is_empty() {
                     return false;
                 }
+                if terms.is_empty() { return true; }
                 let haystack = format!(
                     "{} {} {} {} {}",
                     registry::name(repo),
@@ -55,6 +86,7 @@ impl Picker {
 
     pub(super) fn forget_repo(&mut self, repo: &str) {
         self.metadata.remove(repo);
+        self.invalidate_catalog_cache();
         self.lookup_errors.remove(repo);
         self.reconcile_selection();
     }
@@ -117,6 +149,7 @@ impl Picker {
                     remember = Some(repo.clone());
                 }
                 self.metadata.insert(repo.clone(), m);
+                self.invalidate_catalog_cache();
                 if explicit {
                     self.query.clear();
                     self.zip_only = false;
@@ -132,6 +165,7 @@ impl Picker {
             Err(error) => {
                 if registry::excluded(&error) {
                     self.metadata.remove(&repo);
+                    self.invalidate_catalog_cache();
                 }
                 if explicit {
                     self.note = format!("{}: {}", repo, error);

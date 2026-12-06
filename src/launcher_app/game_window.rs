@@ -155,14 +155,16 @@ impl Launcher {
         }
     }
 
-    pub(super) fn drain_play_output(&mut self) {
-        let lines = self.play_output.as_ref().map(|output| output.drain()).unwrap_or_default();
-        if lines.is_empty() { return; }
+    pub(super) fn drain_play_output(&mut self, final_batch: bool) -> bool {
+        let Some(output) = self.play_output.as_ref() else { return false; };
+        let lines = if final_batch { output.drain().into() } else { output.drain_batch(256, 256 * 1024) };
+        if lines.is_empty() { return false; }
         for line in lines {
             parse_line(&line, &self.tx);
             push_bounded_log(&mut self.logs, (line, LogKind::Out), MAX_LOG);
         }
-        // No snapshot is published until the whole tail is drained.
+        // Invalidate once per batch, not once per line.
         self.ui_state.invalidate_native();
+        true
     }
 }

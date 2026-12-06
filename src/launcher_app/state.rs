@@ -211,7 +211,10 @@ pub fn resume_step(saved: Option<usize>, game_ok: bool) -> usize {
 
 pub enum Message {
     StartupDiagnostics(Vec<String>, Option<perf::Perf>),
+    JournalPolled(PathBuf, Option<u64>),
+    CacheSpacePolled(PathBuf, Option<u64>),
     SessionDiagnostics(Option<std::time::SystemTime>, Vec<String>, Option<perf::Perf>),
+    CrashDiagnostics { session: Option<std::time::SystemTime>, report: Option<PathBuf>, crash: crash_log::CrashLog, lines: Vec<String>, reason: Option<String> },
     Log(String, LogKind),
     Fps(f32),
     Shader { done: u64, total: u64, secs: u64 },
@@ -340,6 +343,8 @@ pub struct Launcher {
     pub world_progress: Option<(u64, u64)>,
     pub cache_free: Option<(Instant, Option<u64>)>,
     pub journal: Option<(Instant, Option<u64>)>,
+    pub journal_poll_pending: bool,
+    pub cache_poll_pending: bool,
     pub game_edit: String,
     pub folder_note: (String, bool),
     pub folder_busy: bool,

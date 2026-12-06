@@ -178,6 +178,25 @@ fn catalog_search_matches_verified_names_versions_and_zip_filter() {
 }
 
 #[test]
+fn catalog_cache_updates_after_metadata_refresh_and_removal() {
+    let mut p = Picker::default();
+    let repo = "owner/custom";
+    p.query = "fast".into();
+    assert!(p.filtered_repos().is_empty());
+    let mut m = metadata(repo);
+    m.description = "fast runtime".into();
+    p.received(repo.into(), Ok(m));
+    assert_eq!(p.filtered_repos(), vec![repo]);
+    assert_eq!(p.filtered_repos(), vec![repo]);
+    p.received(repo.into(), Ok(metadata(repo)));
+    assert!(p.filtered_repos().is_empty());
+    p.query.clear();
+    assert_eq!(p.filtered_repos(), vec![repo]);
+    p.forget_repo(repo);
+    assert!(p.filtered_repos().is_empty());
+}
+
+#[test]
 fn only_successful_custom_lookup_requests_persistence() {
     let mut p = Picker::default();
     let a = registry::SOURCES[0].repo;

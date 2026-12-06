@@ -81,6 +81,23 @@ impl Output {
         lines.into_iter().collect()
     }
 
+    /// Drain a bounded FIFO batch without removing the rest of the tail.
+    /// One oversized line is allowed to guarantee progress.
+    pub fn drain_batch(&self, max_lines: usize, max_bytes: usize) -> VecDeque<String> {
+        let mut tail = lock(&self.tail);
+        let mut batch = VecDeque::new();
+        let mut bytes = 0usize;
+        while batch.len() < max_lines {
+            let Some(line) = tail.lines.front() else { break };
+            if !batch.is_empty() && line.len() > max_bytes.saturating_sub(bytes) { break; }
+            let line = tail.lines.pop_front().unwrap();
+            bytes += line.len();
+            tail.bytes -= line.len();
+            batch.push_back(line);
+        }
+        batch
+    }
+
     /// Writes a control/status line to disk without adding it to the UI tail.
     pub fn write_line(&self, line: &str) {
         self.write_locked(&mut lock(&self.writer), line);
@@ -266,6 +283,99 @@ mod tests {
             "line0\nline1\nline2\nline3\nline4\nline5\ncontrol only\n"
         );
         assert!(output.take_error().is_none());
+    }
+
+    #[test]
+    fn concurrent_telemetry_preserves_disk_and_ui_order() {
+        let (log, file) = TestLog::new();
+        let output = Arc::new(Output::new(Some(file), 3000, 4 * 1024 * 1024));
+        let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let started = Instant::now();
+        let producers: Vec<_> = (0..4).map(|p| {
+            let (output, done) = (output.clone(), done.clone());
+            std::thread::spawn(move || {
+                for n in 0..25_000 { output.push(format!("{p}:{n} {}", "x".repeat(96))); }
+                done.fetch_add(1, Ordering::Release);
+            })
+        }).collect();
+        let mut observed = Vec::new();
+        let mut times = Vec::new();
+        while done.load(Ordering::Acquire) != 4 {
+            let start = Instant::now();
+            let batch = output.drain_batch(256, 256 * 1024);
+            if batch.is_empty() { std::thread::yield_now(); continue; }
+            times.push(start.elapsed().as_micros());
+            assert!(batch.len() <= 256);
+            observed.extend(batch);
+        }
+        for thread in producers { thread.join().unwrap(); }
+        observed.extend(output.drain());
+        output.flush();
+        assert!(output.take_error().is_none());
+        let disk = fs::read_to_string(&log.0).unwrap();
+        let mut next = [0usize; 4];
+        let mut seen = observed.iter().peekable();
+        for line in disk.lines() {
+            let (p, n) = line.split_once(' ').unwrap().0.split_once(':').unwrap();
+            let p = p.parse::<usize>().unwrap();
+            assert_eq!(n.parse::<usize>().unwrap(), next[p]);
+            next[p] += 1;
+            if seen.peek().is_some_and(|s| s.as_str() == line) { seen.next(); }
+        }
+        assert_eq!(next, [25_000; 4]);
+        assert!(seen.next().is_none());
+        times.sort_unstable();
+        let p95 = times.get((times.len() * 95).div_ceil(100).saturating_sub(1)).copied().unwrap_or(0);
+        eprintln!("CONCURRENT_STRESS producers=4 disk=100000 ui={} batches={} drain_p95_us={p95} elapsed_ms={}", observed.len(), times.len(), started.elapsed().as_millis());
+    }
+
+    #[test]
+    fn telemetry_burst_keeps_complete_disk_log_and_bounded_ui_batches() {
+        let (log, file) = TestLog::new();
+        let output = Output::new(Some(file), 3000, 4 * 1024 * 1024);
+        let mut last = None;
+        let mut durations = Vec::new();
+        let started = Instant::now();
+        for burst in 0..10 {
+            for id in burst * 10_000..(burst + 1) * 10_000 {
+                output.push(format!("{id:06} telemetry {}", "x".repeat(96)));
+            }
+            loop {
+                let now = Instant::now();
+                let batch = output.drain_batch(256, 256 * 1024);
+                if batch.is_empty() { break; }
+                durations.push(now.elapsed().as_micros());
+                assert!(batch.len() <= 256);
+                assert!(batch.iter().map(String::len).sum::<usize>() <= 256 * 1024);
+                for line in batch {
+                    let id = line[..6].parse::<usize>().unwrap();
+                    assert!(last.is_none_or(|old| old < id));
+                    last = Some(id);
+                }
+            }
+        }
+        output.flush();
+        assert_eq!(last, Some(99_999));
+        let disk = fs::read_to_string(&log.0).unwrap();
+        assert_eq!(disk.lines().count(), 100_000);
+        assert!(disk.lines().enumerate().all(|(id, line)| line[..6].parse::<usize>().ok() == Some(id)));
+        assert!(output.take_error().is_none());
+        durations.sort_unstable();
+        let p95 = durations[(durations.len() * 95).div_ceil(100) - 1];
+        eprintln!("TELEMETRY_STRESS lines=100000 batches={} drain_p95_us={p95} elapsed_ms={}", durations.len(), started.elapsed().as_millis());
+    }
+
+    #[test]
+    fn bounded_batch_retains_fifo_and_byte_accounting() {
+        let output = Output::new(None, 10, 12);
+        for line in ["aaa", "bbbb", "ccccc"] { output.push(line.into()); }
+        assert_eq!(output.drain_batch(1, 4), ["aaa"]);
+        output.push("ddd".into());
+        assert_eq!(output.drain_batch(10, 4), ["bbbb"]);
+        assert_eq!(output.drain_batch(10, 2), ["ccccc"]);
+        assert_eq!(output.drain_batch(10, 4), ["ddd"]);
+        assert!(output.drain().is_empty());
+        assert_eq!(output.recent().0, ["aaa","bbbb","ccccc","ddd"]);
     }
 
     #[test]

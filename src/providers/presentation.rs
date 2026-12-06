@@ -155,38 +155,10 @@ use validation::validate;
 const RELOAD_INTERVAL:Duration=Duration::from_secs(1);
 const MAX_PACKAGES:usize=32;
 const EXAMPLE:&[u8]=include_bytes!("../../docs/presentation-packages/screens.example.json");
-#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
-#[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub enum PackageSource{Bundled{},Local{},Named{id:String}}
-impl PackageSource{
-    pub fn label(&self)->&str{match self{Self::Bundled{}=>"Bundled",Self::Local{}=>"Local (screens.json)",Self::Named{id}=>id}}
-    fn valid(&self)->bool{match self{Self::Named{id}=>valid_package_id(id),_=>true}}
-}
-fn valid_package_id(id:&str)->bool{
-    !id.is_empty()&&id.len()<=48&&id.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_'||c==b'-')
-        &&!matches!(id.to_ascii_lowercase().as_str(),"con"|"prn"|"aux"|"nul"|"com1"|"com2"|"com3"|"com4"|"com5"|"com6"|"com7"|"com8"|"com9"|"lpt1"|"lpt2"|"lpt3"|"lpt4"|"lpt5"|"lpt6"|"lpt7"|"lpt8"|"lpt9")
-}
-#[derive(Serialize,Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Selection{schema:u32,source:PackageSource}
-#[derive(Clone,Debug)]
-pub struct PackageStatus{
-    pub source:PackageSource,pub revision:u64,pub overrides:usize,pub error:Option<String>,
-    pub packages:Vec<String>,pub writable:bool,
-}
-fn read_bounded(path:&Path,limit:usize)->Result<Vec<u8>,String>{
-    let metadata=std::fs::symlink_metadata(path).map_err(|e|if e.kind()==std::io::ErrorKind::NotFound{"Package file is unavailable.".to_owned()}else{"Cannot access package file.".to_owned()})?;
-    if !metadata.file_type().is_file(){return Err("Package must be a regular local file.".into());}
-    #[cfg(windows)]{
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes()&0x400!=0{return Err("Package reparse points are not supported.".into());}
-    }
-    if metadata.len()>limit as u64{return Err("Package exceeds its size limit.".into());}
-    let file=std::fs::File::open(path).map_err(|_|"Cannot open package file.".to_owned())?;
-    let mut bytes=Vec::new();file.take(limit as u64+1).read_to_end(&mut bytes).map_err(|_|"Cannot read package file.".to_owned())?;
-    if bytes.len()>limit{return Err("Package exceeds its size limit.".into());}
-    Ok(bytes)
-}
+mod package;
+pub use package::{PackageSource, PackageStatus};
+use package::{Selection, valid_package_id, read_bounded};
+
 type Trees=BTreeMap<Target,Arc<Node>>;
 fn shared_trees(package:Package)->Trees{package.screens.into_iter().map(|(k,v)|(k,Arc::new(v))).collect()}
 struct PackageState{
@@ -209,7 +181,8 @@ impl LocalPresentation{
     #[cfg(test)]
     pub fn new(path:Option<&Path>)->Self{Self::managed(path,true)}
     pub fn managed(path:Option<&Path>,read_only:bool)->Self{
-        let builtin=shared_trees(parse(BUILTIN.as_bytes(),false).expect("validated bundled presentation"));
+        static BUILTIN_TREES: std::sync::OnceLock<Trees> = std::sync::OnceLock::new();
+        let builtin=BUILTIN_TREES.get_or_init(||shared_trees(parse(BUILTIN.as_bytes(),false).expect("validated bundled presentation"))).clone();
         let local=path.map(Path::to_path_buf);
         let source=if local.is_some(){PackageSource::Local{}}else{PackageSource::Bundled{}};
         let provider=Self{state:Mutex::new(PackageState{

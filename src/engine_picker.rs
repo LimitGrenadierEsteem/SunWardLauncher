@@ -45,6 +45,7 @@ pub struct Picker {
     zip_only: bool,
     // Only successful repository lookups are eligible for search results.
     metadata: BTreeMap<String, registry::Metadata>,
+    catalog_cache: std::cell::RefCell<catalog::CatalogCache>,
     lookup_errors: BTreeMap<String, registry::LookupError>,
     catalog_started: bool,
     requested_repo: Option<String>,

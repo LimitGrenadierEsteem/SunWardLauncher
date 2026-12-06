@@ -110,15 +110,15 @@ impl ComponentFactory{
                     let a=Rect::from_min_max(area.min,pos2(x,area.bottom()));
                     let b=Rect::from_min_max(pos2(x+gap,area.top()),area.max);
                     let clip=ui.clip_rect();
-                    let left_bottom=ui.scope(|ui|{
-                        ui.set_clip_rect(Rect::from_min_max(pos2(a.left(),clip.top()),pos2(a.right(),clip.bottom())).intersect(clip));
-                        Self::draw(left,ui,a,data,intents,native)
-                    }).inner;
-                    let right_bottom=ui.scope(|ui|{
-                        ui.set_clip_rect(Rect::from_min_max(pos2(b.left(),clip.top()),pos2(b.right(),clip.bottom())).intersect(clip));
-                        Self::draw(right,ui,b,data,intents,native)
-                    }).inner;
-                    left_bottom.max(right_bottom)
+                    let mut bottom=area.top();
+                    for (rect, child) in [(a,left),(b,right)] {
+                        let child_bottom=ui.scope(|ui|{
+                            ui.set_clip_rect(Rect::from_min_max(pos2(rect.left(),clip.top()),pos2(rect.right(),clip.bottom())).intersect(clip));
+                            Self::draw(child,ui,rect,data,intents,native)
+                        }).inner;
+                        bottom=bottom.max(child_bottom);
+                    }
+                    bottom
                 }
                 Caption{source}=>{
                     caption(ui.painter(),area.min,Align2::LEFT_TOP,&text_value(*source,data.expect("text binding data")));

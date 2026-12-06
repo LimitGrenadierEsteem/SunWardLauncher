@@ -132,6 +132,8 @@ impl Launcher {
             world_progress: None,
             cache_free: None,
             journal: None,
+            journal_poll_pending: false,
+            cache_poll_pending: false,
             game_edit,
             folder_note: (String::new(), true),
             folder_busy: false,

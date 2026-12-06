@@ -1,5 +1,9 @@
 use super::*;
 
+
+#[path = "event_pump/run_ended.rs"]
+mod run_ended;
+
 /// Follow-up application actions are dispatched after the message's state
 /// transition, in order, before the next queued message is processed.
 enum AppCommand {
@@ -71,17 +75,32 @@ impl Launcher {
         }
     }
 
+    fn poll_filesystem(&mut self, ctx: &egui::Context) {
+        if !self.game_ok {
+            self.journal = None;
+        } else if !self.journal_poll_pending && self.journal.is_none_or(|(t, _)| t.elapsed().as_secs() >= 2) {
+            let path = PathBuf::from(&self.config.game_path);
+            let (provider, tx, ctx) = (self.providers.files.clone(), self.tx.clone(), ctx.clone());
+            self.journal_poll_pending = std::thread::Builder::new().name("journal-poll".into()).spawn(move || {
+                let value = provider.journal_len(&path);
+                if tx.send(Message::JournalPolled(path, value)).is_ok() { ctx.request_repaint(); }
+            }).is_ok();
+        }
+        if !self.cache_poll_pending && self.cache_free.is_none_or(|(t, _)| t.elapsed().as_secs() >= 3) {
+            let path = PathBuf::from(self.config.cache_dir.trim());
+            let (provider, tx, ctx) = (self.providers.files.clone(), self.tx.clone(), ctx.clone());
+            self.cache_poll_pending = std::thread::Builder::new().name("cache-space-poll".into()).spawn(move || {
+                let value = provider.free_space(&path);
+                if tx.send(Message::CacheSpacePolled(path, value)).is_ok() { ctx.request_repaint(); }
+            }).is_ok();
+        }
+    }
+
     pub(super) fn pump(&mut self, ctx: &egui::Context) {
         // eframe may suspend App::update while hidden. Output workers keep the
         // complete file and a bounded newest tail; drain that tail on resuming.
-        self.drain_play_output();
-        if self.journal.is_none_or(|(t, _)| t.elapsed().as_secs() >= 2) {
-            let len = if self.game_ok { self.providers.files.journal_len(std::path::Path::new(&self.config.game_path)) } else { None };
-            self.journal = Some((Instant::now(), len));
-        }
-        if self.cache_free.is_none_or(|(t, _)| t.elapsed().as_secs() >= 3) {
-            self.cache_free = Some((Instant::now(), self.providers.files.free_space(std::path::Path::new(self.config.cache_dir.trim()))));
-        }
+        let output_changed = self.drain_play_output(false);
+        self.poll_filesystem(ctx);
         use crate::providers::web::events::Event;
         let mut provider_changed = false;
         for event in self.provider_events.drain() {
@@ -126,16 +145,42 @@ impl Launcher {
         }
         if native_changed { self.ui_state.invalidate_native(); }
         // Even a full batch of redundant events must wake the next pass.
-        if provider_changed || native_changed || budget_exhausted { ctx.request_repaint(); }
+        if output_changed || provider_changed || native_changed || budget_exhausted { ctx.request_repaint(); }
     }
 
     fn handle_message(&mut self, message: Message, ctx: &egui::Context) -> Vec<AppCommand> {
         let mut commands = Vec::new();
         match message {
+            Message::JournalPolled(path, value) => {
+                self.journal_poll_pending = false;
+                if self.game_ok && path == PathBuf::from(&self.config.game_path) {
+                    self.journal = Some((Instant::now(), value));
+                }
+            }
+            Message::CacheSpacePolled(path, value) => {
+                self.cache_poll_pending = false;
+                if path == PathBuf::from(self.config.cache_dir.trim()) {
+                    self.cache_free = Some((Instant::now(), value));
+                }
+            }
             Message::StartupDiagnostics(lines, report) => {
                 if self.play_since.is_none() && self.run_log.is_none() {
                     self.last_log = lines;
                     if !benchmark_ui::selected() { self.diagnostics.perf = report; }
+                }
+            }
+            Message::CrashDiagnostics { session, report, crash, lines, reason } => {
+                if self.play_since == session && self.running != Some(RunKind::Play) {
+                    self.last_log = lines;
+                    self.diagnostics.crash_report = report;
+                    self.diagnostics.crash_log = Some(crash);
+                    self.diagnostics.crash_prompt = true;
+                    self.diagnostics.stop_reason = reason.clone();
+                    if self.running.is_none() && !self.launch_failed {
+                        if let Some(r) = &reason { self.status = r.clone(); }
+                        else if self.diagnostics.crash_report.is_some() { self.status = "The game crashed - a report was saved.".into(); }
+                    }
+                    if let Some(r) = reason { self.log(r, LogKind::Error); }
                 }
             }
             Message::SessionDiagnostics(session, lines, report) => {
@@ -171,82 +216,7 @@ impl Launcher {
             Message::World { done, left } => self.world_progress = Some((done, left)),
             Message::Pipelines(n) => self.pipelines = Some(n),
             Message::Ended { kind, code, output_complete, stop_requested, wait_error } => {
-                let crashed = kind == RunKind::Play && crash_log::unexpected_exit(code, stop_requested, wait_error.is_some());
-                if kind == RunKind::Play {
-                    self.drain_play_output();
-                }
-                self.running = None;
-                if let Some(path) = self.fps_control_file.take() {
-                    let _ = std::fs::remove_file(path);
-                }
-                self.stop = None;
-                self.fps = None;
-                if code == Some(0) && kind == RunKind::Pipelines {
-                    if let Some(l) = game::journal_len(std::path::Path::new(&self.config.game_path)) {
-                        self.config.world_len = l;
-                        commands.push(AppCommand::SaveConfig);
-                    }
-                }
-                if crashed {
-                    let since = self.play_since.unwrap_or(std::time::UNIX_EPOCH);
-                    self.diagnostics.crash_report = saves::fresh_report(&saves::reports_dir(), since);
-                }
-                if kind == RunKind::Play {
-                    self.tuning_at_start = None;
-                    self.diagnostics.perf = None;
-                    let mut summary_complete = output_complete;
-                    if !output_complete {
-                        self.log("Game output did not finish draining. The session log may be incomplete, so the final performance summary was skipped.", LogKind::Error);
-                    }
-                    let output = self.play_output.take();
-                    let mut write_error = None;
-                    if let Some(output) = &output {
-                        output.flush();
-                        if let Some(error) = output.take_error() {
-                            summary_complete = false;
-                            self.log(format!("Session log write failed: {error}. The final performance summary was skipped."), LogKind::Error);
-                            write_error = Some(error);
-                        }
-                    }
-                    let path = self.run_log.take();
-                    if crashed {
-                        // Do not read the entire (potentially huge) log on the UI
-                        // thread. Capture the bounded tail after reader completion.
-                        let crash = crash_log::CrashLog::capture(code, None, wait_error.clone(),
-                            path, output_complete, write_error, output.as_deref());
-                        self.last_log = crash.text.lines().map(str::to_owned).collect();
-                        self.diagnostics.crash_log = Some(crash);
-                        self.diagnostics.crash_prompt = true;
-                    } else if let Some(path) = path {
-                        let (session, started, tx, ctx) = (self.play_since, self.diagnostics.run_tod, self.tx.clone(), ctx.clone());
-                        std::thread::spawn(move || {
-                            let (recent, report) = perf::session_diagnostics(&path, started, summary_complete);
-                            if tx.send(Message::SessionDiagnostics(session, recent, report)).is_ok() { ctx.request_repaint(); }
-                        });
-                    }
-                }
-                let note = if stop_requested { "Stopped by user.".to_string() } else { match code {
-                    Some(0) => "Finished.".to_string(),
-                    Some(c) => format!("Stopped (exit code 0x{:08X}, {c}).", c as u32),
-                    None => "Stopped.".to_string(),
-                }};
-                // A known problem with the game files reads as that, not as a crash (#341).
-                let reason = if crashed {
-                    flow::stop_reason(&self.last_log)
-                } else {
-                    None
-                };
-                self.diagnostics.stop_reason = reason.clone();
-                self.status = match &reason {
-                    Some(r) => r.clone(),
-                    None if self.diagnostics.crash_report.is_some() => "The game crashed - a report was saved.".to_string(),
-                    None => note.clone(),
-                };
-                let what = if kind == RunKind::Play { "Game" } else { "World pipeline build" };
-                self.log(format!("{what} ended. {note}"), if code == Some(0) || stop_requested { LogKind::Info } else { LogKind::Error });
-                if let Some(r) = reason {
-                    self.log(r, LogKind::Error);
-                }
+                self.handle_run_ended(kind, code, output_complete, stop_requested, wait_error, ctx, &mut commands);
             }
             Message::Build(p) => self.build = Some(p),
             Message::BuildEnded(r) => {
@@ -452,6 +422,7 @@ impl Launcher {
 #[cfg(test)]
 mod launch_continuation_tests {
     use super::*;
+
     #[test]
     fn authorized_preparation_resumes_once_with_original_policy() {
         for policy in [ArchivePolicy::Required, ArchivePolicy::Verified, ArchivePolicy::Skipped] {
