@@ -3,7 +3,7 @@
 use crate::Page;
 use super::modules::{ModuleRegistry,Shell};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Renderer { Home, Setup, Welcome, Settings, Session, Files, Saves, Logs, News, Links }
+pub enum Renderer { Home, Setup, Welcome, Settings, Session, Files, Saves, Logs, News, Links, Updates }
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum ScrollPolicy { Home, Outer, Pane, List }
 #[derive(Clone,Copy)]
@@ -22,6 +22,7 @@ pub const SCREENS: &[ScreenSchema]=&[
     ScreenSchema{page:Page::Logs,renderer:Renderer::Logs,title:"Logs & crashes",max_width:1080.,scroll:ScrollPolicy::List},
     ScreenSchema{page:Page::News,renderer:Renderer::News,title:"Progress notes",max_width:1080.,scroll:ScrollPolicy::List},
     ScreenSchema{page:Page::Links,renderer:Renderer::Links,title:"Project links",max_width:1080.,scroll:ScrollPolicy::Pane},
+    ScreenSchema{page:Page::Updates,renderer:Renderer::Updates,title:"Updates",max_width:1080.,scroll:ScrollPolicy::Pane},
 ];
 pub fn screen(page:Page)->&'static ScreenSchema {
     SCREENS.iter().find(|s|s.page==page).expect("all native pages registered")

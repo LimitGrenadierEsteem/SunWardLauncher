@@ -93,9 +93,13 @@ impl Launcher {
                 driver: sys.driver.clone(),
             },
             updates: UpdateState {
+                catalog: Default::default(),
                 update: None,
                 update_note: providers.updates.staged().map(|version| i18n::catalog::message("update.staged", &[("version", &version.to_string())])).unwrap_or_default(),
                 update_busy: false,
+                checking_update: false,
+                manual_update_check: false,
+                prompt_update: false,
                 restart_after_update: false,
             },
             diagnostics: DiagnosticsState {
@@ -198,7 +202,7 @@ impl Launcher {
             });
         }
         if !profiling && !benchmark_ui::selected() && l.config.auto_update && l.updates.update_note.is_empty() {
-            l.check_update();
+            l.check_update_on_startup();
         }
         l.name_edit = l.config.player_name.clone();
         // `--page=settings` opens Settings on its Display tab (`--tab=game|display|options|about`)
@@ -338,6 +342,7 @@ impl eframe::App for Launcher {
         self.refresh_header(ctx);
         if let Some(timer) = timing.as_mut() { timer.events_finished(); }
         self.draw(ctx);
+        self.draw_update_prompt(ctx);
         if ctx.input(|i| !i.events.is_empty()) { self.sync_ui_state(); self.sync_module_lifecycle(); }
         if let Some(timer) = timing.as_mut() { timer.draw_finished(); }
         self.screenshot(ctx);

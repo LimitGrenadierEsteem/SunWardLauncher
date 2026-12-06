@@ -316,7 +316,7 @@ impl Launcher {
             ui,
             br,
             "upd-check",
-            "Check now",
+            "Check for Updates",
             Kind::Secondary,
             !self.updates.update_busy,
             Some(Icon::Refresh),

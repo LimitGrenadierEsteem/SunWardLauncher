@@ -69,7 +69,7 @@ pub fn download(r: &Release, progress: &dyn Fn(u64, u64)) -> Result<(), String> 
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    if have != want {
+    if have != want || r.size.is_some_and(|size| got != size) {
         let _ = std::fs::remove_dir_all(&dir);
         return Err(format!(
             "checksum mismatch for {} (expected {want}, got {have}); nothing was changed",

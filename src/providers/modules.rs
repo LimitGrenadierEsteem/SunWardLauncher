@@ -4,7 +4,7 @@ use crate::{Page, theme::Icon};
 use super::navigation::ToolSection;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Shell { Play, Setup, Settings, Welcome, Tools }
+pub enum Shell { Play, Setup, Settings, Welcome, Tools, Updates }
 #[derive(Clone, Copy)]
 pub struct PrimarySection {
     pub page: Page, pub label: &'static str, pub icon: Icon,
@@ -24,7 +24,7 @@ pub struct ModuleSpec {
     pub page: Page, pub key: &'static str, pub aliases: &'static [&'static str],
     pub shell: Shell, pub tool: Option<ToolSection>, pub primary: Option<PrimarySection>,
 }
-pub const MODULES: [ModuleSpec; 10] = [
+pub const MODULES: [ModuleSpec; 11] = [
     ModuleSpec { page: Page::Session, key: "session", aliases: &["tools"], shell: Shell::Tools, tool: Some(ToolSection { page: Page::Session, en: "Session", title_en: "Session overview", icon: Icon::Monitor }), primary: Some(PrimarySection { page: Page::Session, label: "Tools", icon: Icon::Server, hint: "Ctrl+3", order: 2 }) },
     ModuleSpec { page: Page::Verify, key: "verify", aliases: &[], shell: Shell::Tools, tool: Some(ToolSection { page: Page::Verify, en: "Files", title_en: "Game files", icon: Icon::Folder }), primary: None },
     ModuleSpec { page: Page::Saves, key: "saves", aliases: &[], shell: Shell::Tools, tool: Some(ToolSection { page: Page::Saves, en: "Saves", title_en: "Saves & backups", icon: Icon::History }), primary: None },
@@ -34,6 +34,7 @@ pub const MODULES: [ModuleSpec; 10] = [
     ModuleSpec { page: Page::Play, key: "play", aliases: &[], shell: Shell::Play, tool: None, primary: Some(PrimarySection { page: Page::Play, label: "Home", icon: Icon::Play, hint: "Ctrl+1", order: 0 }) },
     ModuleSpec { page: Page::Setup, key: "setup", aliases: &[], shell: Shell::Setup, tool: None, primary: Some(PrimarySection { page: Page::Setup, label: "Setup", icon: Icon::Download, hint: "Ctrl+2", order: 1 }) },
     ModuleSpec { page: Page::Settings, key: "settings", aliases: &[], shell: Shell::Settings, tool: None, primary: Some(PrimarySection { page: Page::Settings, label: "Settings", icon: Icon::Gear, hint: "Ctrl+4", order: 3 }) },
+    ModuleSpec { page: Page::Updates, key: "updates", aliases: &["releases"], shell: Shell::Updates, tool: None, primary: Some(PrimarySection { page: Page::Updates, label: "Updates", icon: Icon::Download, hint: "", order: 5 }) },
     ModuleSpec { page: Page::Welcome, key: "welcome", aliases: &[], shell: Shell::Welcome, tool: None, primary: None },
 ];
 
@@ -61,8 +62,8 @@ const fn tool_sections() -> [ToolSection; 6] {
     result
 }
 pub const TOOLS: [ToolSection; 6] = tool_sections();
-const fn primary_sections() -> [PrimarySection; 5] {
-    let mut result = [MODULES[0].primary.unwrap(); 5];
+const fn primary_sections() -> [PrimarySection; 6] {
+    let mut result = [MODULES[0].primary.unwrap(); 6];
     let mut i = 0;
     let mut count = 0;
     while i < MODULES.len() {
@@ -72,7 +73,7 @@ const fn primary_sections() -> [PrimarySection; 5] {
     assert!(count == result.len());
     result
 }
-pub const PRIMARY: [PrimarySection; 5] = primary_sections();
+pub const PRIMARY: [PrimarySection; 6] = primary_sections();
 
 /// Provider subsystem inventory. Registration is descriptive, not a claim that
 /// a remote service is configured or a particular runtime is compatible.
@@ -102,7 +103,7 @@ mod tests {
             }
         }
         assert!(ModuleRegistry::route("unknown").is_none());
-        assert!(PRIMARY.map(|s| s.page) == [Page::Play, Page::Setup, Page::Session, Page::Settings, Page::Logs]);
+        assert!(PRIMARY.map(|s| s.page) == [Page::Play, Page::Setup, Page::Session, Page::Settings, Page::Logs, Page::Updates]);
         assert!(TOOLS.map(|s| s.page) == [Page::Session, Page::Verify, Page::Saves, Page::Logs, Page::News, Page::Links]);
         assert!(PRIMARY[1].selected(Page::Welcome));
         assert!(PRIMARY[2].selected(Page::News));

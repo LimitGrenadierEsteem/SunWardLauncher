@@ -21,6 +21,7 @@ pub enum Page {
     Welcome,
     /// Detailed game, engine, cache, controller and performance status.
     Session,
+    Updates,
 }
 
 pub const BUNDLED: &str = "bundled";
@@ -86,9 +87,11 @@ pub struct Config {
     /// Discord Rich Presence (needs Discord running and the project's application ID).
     #[serde(default = "yes")]
     pub discord: bool,
-    /// Check GitHub Releases for a newer launcher at start.
+    /// Check for optional launcher updates at start; never install without consent.
     #[serde(default = "yes")]
     pub auto_update: bool,
+    #[serde(default)]
+    pub skipped_update_version: String,
     /// Hide in the notification area during play by default; an explicit
     /// opt-out in the current settings remains respected.
     #[serde(default = "yes", rename = "hide_launcher_during_play")]
@@ -180,6 +183,7 @@ impl Default for Config {
             slow_secs: default_slow_secs(),
             discord: true,
             auto_update: true,
+            skipped_update_version: String::new(),
             minimize_on_play: true,
             reduced_motion: false,
             theme: Default::default(),
@@ -230,6 +234,8 @@ pub enum Message {
     Build(shaderbuild::Progress),
     BuildEnded(Result<crate::shaderbuild::BuildCompletion, String>),
     UpdateFound(Result<Option<update::Release>, String>),
+    ReleaseCatalog(Result<Vec<update::Release>, String>),
+    ReleaseNotes(String, String, Result<String, String>),
     UpdateProgress(u64, u64),
     UpdateDone(Result<String, String>),
     Picked(Option<PathBuf>),
@@ -267,9 +273,13 @@ pub struct RuntimeState {
     pub driver: String,
 }
 pub struct UpdateState {
+    pub(crate) catalog: super::release_catalog::CatalogState,
     pub update: Option<update::Release>,
     pub update_note: String,
     pub update_busy: bool,
+    pub checking_update: bool,
+    pub manual_update_check: bool,
+    pub prompt_update: bool,
     /// Restart into the update as soon as it is downloaded ("Update now").
     pub restart_after_update: bool,
 }

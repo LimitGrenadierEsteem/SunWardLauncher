@@ -330,7 +330,7 @@ impl Launcher {
         let previous_bottom: f32 = ui
             .ctx()
             .data(|d| d.get_temp(key.with("bottom")).unwrap_or(0.));
-        let maximum = if layout.home() || layout.settings || is_tools_page(layout.page) {
+        let maximum = if layout.home() || layout.settings || layout.page==Page::Updates || is_tools_page(layout.page) {
             0.
         } else {
             (previous_bottom - layout.view.max.y + 12.).max(0.)
@@ -383,6 +383,7 @@ impl Launcher {
     }
 
     fn page_content(&mut self, ui: &mut Ui, page: Page, area: Rect, time: f32) {
+        if page==Page::Updates { self.draw_updates_page(ui,area); return; }
         let target=crate::providers::presentation::Target::from_page(page);
         if is_tools_page(page){self.tools_page(ui,area,time,page);}
         else{self.presentation_page(ui,area,target,time);}

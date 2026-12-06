@@ -12,18 +12,18 @@ const BUILTIN:&str=include_str!("../../resources/presentation.json");
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord,Deserialize)]
 #[serde(rename_all="snake_case")]
-pub enum Target {Home,Setup,Welcome,Settings,Session,Files,Saves,Logs,News,Links,About,GameSettings,DisplaySettings,OptionsSettings,RuntimeSettings,FeatureSettings}
+pub enum Target {Home,Setup,Welcome,Settings,Session,Files,Saves,Logs,News,Links,About,GameSettings,DisplaySettings,OptionsSettings,RuntimeSettings,FeatureSettings,Updates}
 impl Target{
-    pub const ALL:[Self;16]=[Self::Home,Self::Setup,Self::Welcome,Self::Settings,Self::Session,Self::Files,Self::Saves,Self::Logs,Self::News,Self::Links,Self::About,Self::GameSettings,Self::DisplaySettings,Self::OptionsSettings,Self::RuntimeSettings,Self::FeatureSettings];
+    pub const ALL:[Self;17]=[Self::Home,Self::Setup,Self::Welcome,Self::Settings,Self::Session,Self::Files,Self::Saves,Self::Logs,Self::News,Self::Links,Self::About,Self::GameSettings,Self::DisplaySettings,Self::OptionsSettings,Self::RuntimeSettings,Self::FeatureSettings,Self::Updates];
     pub fn from_page(page:Page)->Self{
         match page {Page::Play=>Self::Home,Page::Setup=>Self::Setup,Page::Welcome=>Self::Welcome,
             Page::Settings=>Self::Settings,Page::Session=>Self::Session,Page::Verify=>Self::Files,
-            Page::Saves=>Self::Saves,Page::Logs=>Self::Logs,Page::News=>Self::News,Page::Links=>Self::Links}
+            Page::Saves=>Self::Saves,Page::Logs=>Self::Logs,Page::News=>Self::News,Page::Links=>Self::Links,Page::Updates=>Self::Updates}
     }
     pub fn settings(tab:usize)->Self{
         match tab{0=>Self::GameSettings,1=>Self::DisplaySettings,2=>Self::OptionsSettings,4=>Self::RuntimeSettings,5=>Self::FeatureSettings,_=>Self::About}
     }
-    pub fn declarative(self)->bool{self!=Self::Settings}
+    pub fn declarative(self)->bool{self!=Self::Settings && self!=Self::Updates}
     pub fn block_target(self)->bool{!self.required_blocks().is_empty()}
     pub fn required_blocks(self)->&'static [BlockId]{
         use BlockId::*;

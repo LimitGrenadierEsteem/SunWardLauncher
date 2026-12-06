@@ -32,7 +32,7 @@ mod tests {
             assert!(l.content.height() >= 520.);
             assert!(l.rail.right() < l.content.left());
             let mut last = l.primary(0);
-            for row in 0..5 {
+            for row in 0..crate::providers::modules::PRIMARY.len() {
                 let r = l.primary(row);
                 assert!(l.rail.contains_rect(r) && !r.intersects(l.content));
                 if row > 0 {

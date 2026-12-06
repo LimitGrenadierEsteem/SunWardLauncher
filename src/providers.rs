@@ -53,6 +53,8 @@ impl SettingsProvider for LocalSettings {
 
 pub trait UpdateProvider: Send + Sync {
     fn check(&self) -> Result<Option<update::Release>, String>;
+    fn catalog(&self) -> Result<Vec<update::Release>, String>;
+    fn release_notes(&self, release: &update::Release) -> Result<String, String>;
     fn download(&self, release: &update::Release, progress: &dyn Fn(u64, u64)) -> Result<(), String>;
     fn staged(&self) -> Option<String>;
     fn has_previous(&self) -> bool;
@@ -61,6 +63,8 @@ pub trait UpdateProvider: Send + Sync {
 struct NativeUpdate;
 impl UpdateProvider for NativeUpdate {
     fn check(&self) -> Result<Option<update::Release>, String> { update::check() }
+    fn catalog(&self) -> Result<Vec<update::Release>, String> { update::release_catalog() }
+    fn release_notes(&self, release: &update::Release) -> Result<String, String> { update::release_notes(release) }
     fn download(&self, release: &update::Release, progress: &dyn Fn(u64, u64)) -> Result<(), String> { update::download(release, progress) }
     fn staged(&self) -> Option<String> { update::staged() }
     fn has_previous(&self) -> bool { update::has_previous() }

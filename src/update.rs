@@ -16,6 +16,13 @@ fn release_api(suffix: &str) -> String {
     )
 }
 const AGENT: &str = concat!("Sunward-PC-launcher/", env!("CARGO_PKG_VERSION"));
+/// Official Sunward PHP update manifest. The launcher can be pointed at a mirror with
+/// `SUNWARD_UPDATE_URL`; this keeps the service optional for offline or development builds.
+pub const WEB_UPDATE_URL: &str = "https://sunward.kaylas-systems.com/api/v1/updates/latest";
+const UPDATE_URL_ENV: &str = "SUNWARD_UPDATE_URL";
+const MAX_MANIFEST_BYTES: u64 = 1 << 20;
+const MAX_NOTES_BYTES: u64 = 64 << 10;
+const NOTES_FILE: &str = "updateNotes.md";
 /// What the swap moves: the launcher, its runtime folder and the ZIP's text files.
 pub const LAUNCHER_EXE: &str = "PlayGTAVI.exe";
 const ITEMS: [&str; 5] = [
@@ -33,6 +40,10 @@ pub struct Release {
     pub zip_url: String,
     pub digest: Option<String>,
     pub sums_url: Option<String>,
+    pub web_package: bool,
+    pub size: Option<u64>,
+    pub notes: String,
+    pub notes_url: Option<String>,
     pub page: String,
 }
 
@@ -124,6 +135,7 @@ pub fn pick(json: &serde_json::Value) -> Option<Release> {
             zip_url: asset["browser_download_url"].as_str().unwrap().to_owned(),
             digest: release_digest(asset),
             sums_url,
+            web_package: false, size: None, notes: String::new(), notes_url: None,
             page: r["html_url"].as_str().unwrap_or_default().to_owned(),
         };
         if best
@@ -137,24 +149,79 @@ pub fn pick(json: &serde_json::Value) -> Option<Release> {
 }
 
 fn get(url: &str) -> Result<ureq::Response, String> {
+    if !valid_remote_url(url) {
+        return Err("update URL must use HTTPS and contain no path traversal".into());
+    }
     ureq::get(url)
         .set("User-Agent", AGENT)
-        .set("Accept", "application/vnd.github+json")
+        .set("Accept", "application/json, text/plain;q=0.9, */*;q=0.1")
         .timeout(std::time::Duration::from_secs(30))
         .call()
         .map_err(|e| explain(&e.to_string()))
+}
+
+fn valid_remote_url(url: &str) -> bool {
+    url.starts_with("https://")
+        && !url.contains("..")
+        && !url.contains('\\')
+        && !url.chars().any(|c| c.is_ascii_control() || c.is_ascii_whitespace())
+        && url[8..].contains('.')
+}
+
+fn update_url() -> String {
+    std::env::var(UPDATE_URL_ENV)
+        .ok()
+        .filter(|url| valid_remote_url(url))
+        .unwrap_or_else(|| WEB_UPDATE_URL.to_owned())
+}
+
+fn default_notes_url(package_url: &str) -> Option<String> {
+    let slash = package_url.rfind('/')?;
+    let base = &package_url[..slash];
+    valid_remote_url(base).then(|| format!("{base}/{NOTES_FILE}"))
+}
+
+fn notes_url(package_url: &str, provided: Option<&str>) -> Option<String> {
+    provided
+        .filter(|url| valid_remote_url(url))
+        .map(str::to_owned)
+        .or_else(|| default_notes_url(package_url))
+}
+
+fn sanitize_notes(raw: &[u8]) -> Result<String, String> {
+    if raw.len() as u64 > MAX_NOTES_BYTES { return Err("updateNotes.md is larger than 64 KiB".into()); }
+    let text = std::str::from_utf8(raw).map_err(|_| "updateNotes.md is not valid UTF-8".to_owned())?
+        .trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+    if text.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err("updateNotes.md contains unsupported control characters".into());
+    }
+    Ok(text.trim().to_owned())
+}
+
+
+fn fetch_notes(package_url: &str, provided: Option<&str>) -> Result<(String, Option<String>), String> {
+    let Some(url) = notes_url(package_url, provided) else {
+        return Err("the release package has no safe updateNotes.md URL".into());
+    };
+    let mut bytes = Vec::new();
+    get(&url)?
+        .into_reader()
+        .take(MAX_NOTES_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    Ok((sanitize_notes(&bytes)?, Some(url)))
 }
 
 /// A short reason for a failed request: GitHub's hourly limit for unsigned requests (403/429)
 /// and no connection get their own words; anything else is passed on.
 pub fn explain(e: &str) -> String {
     if e.contains("status code 403") || e.contains("status code 429") {
-        "GitHub's limit for update checks was reached; try again in an hour".into()
+        "Update service rate limit reached; try again later".into()
     } else if e.to_ascii_lowercase().contains("dns")
         || e.contains("Connection Failed")
         || e.to_ascii_lowercase().contains("timed out")
     {
-        format!("no connection to GitHub ({e})")
+        format!("no connection to update service ({e})")
     } else {
         e.to_string()
     }
@@ -164,27 +231,24 @@ pub fn explain(e: &str) -> String {
 /// release and the newest in the recent list (which also has pre-releases), so neither kind of
 /// release is missed.
 pub fn check() -> Result<Option<Release>, String> {
-    let latest = get(&release_api("/latest")).and_then(|r| {
-        r.into_json::<serde_json::Value>()
-            .map_err(|e| e.to_string())
-    });
-    let listed = get(&release_api("?per_page=10")).and_then(|r| {
-        r.into_json::<serde_json::Value>()
-            .map_err(|e| e.to_string())
-    });
-    if let (Err(e), Err(_)) = (&latest, &listed) {
-        return Err(e.clone());
+    let endpoint = update_url();
+    let sep = if endpoint.contains('?') { "&" } else { "?" };
+    let url = format!("{endpoint}{sep}api=manifest&channel=stable&platform=windows-x64&client_version={}", env!("CARGO_PKG_VERSION"));
+    let m = catalog::json(&url)?;
+    if m["schema"].as_u64() != Some(1) || m["product"].as_str() != Some("sunward-launcher") ||
+       m["channel"].as_str() != Some("stable") || m["platform"].as_str() != Some("windows-x64") {
+        return Err("Unsupported update manifest".into());
     }
-    let a = latest
-        .ok()
-        .and_then(|j| pick(&serde_json::Value::Array(vec![j])));
-    let b = listed.ok().and_then(|j| pick(&j));
-    let best = match (a, b) {
-        (Some(a), Some(b)) => Some(if newer(&b.version, &a.version) { b } else { a }),
-        (a, b) => a.or(b),
-    };
-    Ok(best.filter(|r| newer(&r.version, env!("CARGO_PKG_VERSION"))))
+    if m["enabled"].as_bool() == Some(false) { return Ok(None); }
+    if m["enabled"].as_bool() != Some(true) || m["mandatory"].as_bool() != Some(false) { return Err("Invalid update policy".into()); }
+    let mut release = catalog::parse(&m,&endpoint)?;
+    if !newer(&release.version, env!("CARGO_PKG_VERSION")) { return Ok(None); }
+    release.notes = catalog::release_notes(&release)?;
+    Ok(Some(release))
 }
+
+mod catalog;
+pub use catalog::{list as release_catalog, release_notes};
 
 pub fn base_dir() -> Option<PathBuf> {
     std::env::current_exe()

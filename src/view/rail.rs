@@ -13,7 +13,7 @@ impl Launcher {
         let p = ui.painter().clone();
         let r = layout.rail;
         let nav_surface = if self.page == Page::Play {
-            egui::Rect::from_min_max(r.min, pos2(r.right(), layout.primary(4).bottom() + 10.))
+            egui::Rect::from_min_max(r.min, pos2(r.right(), layout.primary(crate::providers::modules::PRIMARY.len()-1).bottom() + 10.))
         } else { r };
         let palette=crate::providers::theme_provider::palette(ui.ctx());
         vertical_fill(&p, nav_surface, 14., |v| {

@@ -310,14 +310,17 @@ impl Launcher {
             },
             Message::EngineDownload(got, total) => self.engine_picker.progress(got, total),
             Message::EngineInstalled(result) => self.engine_picker.finished(result),
-            Message::UpdateFound(r) => match r {
+            Message::UpdateFound(r) => { self.updates.checking_update = false; self.updates.update = None; match r {
                 Ok(Some(rel)) => {
                     self.log(format!("Update available: {} ({})", rel.version, rel.page), LogKind::Info);
-                    self.updates.update = Some(rel);
+                    self.updates.prompt_update = self.updates.manual_update_check || (self.config.auto_update && self.config.skipped_update_version != rel.version);
+                    self.updates.update = Some(rel); self.updates.update_note.clear();
                 }
                 Ok(None) => self.updates.update_note = format!("You have the newest launcher (v{VERSION})."),
                 Err(e) => self.updates.update_note = i18n::catalog::message("update.check_error",&[("error",&e.to_string())]),
-            },
+            } },
+            Message::ReleaseCatalog(result) => self.receive_release_catalog(result),
+            Message::ReleaseNotes(version, digest, result) => self.receive_release_notes(version, digest, result),
             Message::UpdateProgress(got, total) => {
                 self.updates.update_note = if total > 0 { format!("Downloading… {} of {}", game::human(got), game::human(total)) } else { format!("Downloading… {}", game::human(got)) };
             }

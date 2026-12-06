@@ -288,6 +288,7 @@ impl Launcher{
             if self.page!=original_page||self.settings_tab!=original_tab||self.modal_state().blocks(){ui.disable();}
             match element{
                 Element::Native{slot:Target::Settings}=>{self.settings_page(ui,rect);self.page_bottom},
+                Element::Native{slot:Target::Updates}=>{self.draw_updates_page(ui,rect);rect.bottom()},
                 Element::Block{block}=>self.presentation_block(*block,ui,rect,time),
                 Element::DisplayGrid{rows}=>{self.settings_display(ui,rect,rows);self.page_bottom},
                 Element::RuntimeSections{sections}=>{self.settings_runtime(ui,rect,sections);rect.bottom()},

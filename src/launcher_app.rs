@@ -24,6 +24,10 @@ mod diagnostics;
 mod lifecycle;
 #[path = "launcher_app/updates.rs"]
 mod updates;
+#[path = "launcher_app/update_dialog.rs"]
+mod update_dialog;
+#[path = "launcher_app/release_catalog.rs"]
+mod release_catalog;
 mod art;
 mod skin;
 mod tray;
@@ -410,8 +414,9 @@ fn wait_for_previous() {
         unsafe {
             let h = OpenProcess(0x0010_0000, 0, pid);
             if h != 0 {
-                WaitForSingleObject(h, 15_000);
+                let waited = WaitForSingleObject(h, 60_000);
                 CloseHandle(h);
+                if waited != 0 { std::process::exit(3); }
             }
         }
     }
@@ -426,6 +431,18 @@ fn launcher_main() -> eframe::Result {
     }
     if !ui_profile::enabled() {
         wait_for_previous();
+        let helper = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().starts_with(".sunward-updater-"))).unwrap_or(false);
+        if !helper {
+            if let Some(base) = update::base_dir() {
+                if let Ok(entries) = std::fs::read_dir(base) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name();
+                        let name = name.to_string_lossy();
+                        if name.starts_with(".sunward-updater-") && name.ends_with(".exe") { let _ = std::fs::remove_file(entry.path()); }
+                    }
+                }
+            }
+        }
         runtime::migrate_legacy_data();
         // A staged update (or a rollback) is swapped in at start.
         if let Some(exe) = update::apply_pending() {
@@ -433,6 +450,7 @@ fn launcher_main() -> eframe::Result {
                 return Ok(());
             }
         }
+        if helper { if let Some(base) = update::base_dir() { let _ = Command::new(base.join(update::LAUNCHER_EXE)).arg("--update-recovery").spawn(); } return Ok(()); }
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

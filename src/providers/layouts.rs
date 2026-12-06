@@ -12,7 +12,7 @@ pub struct LayoutSchema {
 }
 pub const NATIVE: LayoutSchema = LayoutSchema {
     rail_fraction: 0.19, rail_min: 164., rail_max: 190., outer: 12., gap: 12., header: 68.,
-    primary_height: 42., primary_step: 47., section_height: 32., section_step: 35.,
+    primary_height: 34., primary_step: 39., section_height: 32., section_step: 35.,
     home_fraction: 0.60, home_min: 530., home_max: 604., home_height: 478.,
 };
 impl LayoutSchema {
@@ -23,7 +23,7 @@ impl LayoutSchema {
          self.section_height,self.section_step,self.home_fraction,self.home_min,self.home_max,self.home_height].iter().all(|n| n.is_finite() && *n > 0.)
             && (0.17..=0.20).contains(&self.rail_fraction) && self.rail_min >= 160. && self.rail_max <= 190. && self.rail_min <= self.rail_max
             && self.outer == 12. && self.gap == 12. && self.header == 68.
-            && self.primary_height == 42. && self.primary_step == 47. && self.section_height == 32. && self.section_step == 35.
+            && self.primary_height == 34. && self.primary_step == 39. && self.section_height == 32. && self.section_step == 35.
             && (0.55..=0.60).contains(&self.home_fraction) && self.home_min >= 500. && self.home_max <= 604. && self.home_min <= self.home_max && self.home_height == 478.
     }
     pub fn checked(self) -> Self { if self.valid() { self } else { NATIVE } }
@@ -51,7 +51,7 @@ impl ShellLayout {
         let r=self.rail.shrink(8.);
         Rect::from_min_size(pos2(r.left(),self.rail.top()+26.+row as f32*self.schema.primary_step),vec2(r.width(),self.schema.primary_height))
     }
-    pub fn section_title(self)->Pos2 { pos2(self.rail.left()+12.,self.primary(4).bottom()+12.) }
+    pub fn section_title(self)->Pos2 { pos2(self.rail.left()+12.,self.primary(super::modules::PRIMARY.len()-1).bottom()+12.) }
     pub fn secondary(self,row:usize)->Rect {
         let r=self.rail.shrink(10.);
         Rect::from_min_size(pos2(r.left(),self.section_title().y+22.+row as f32*self.schema.section_step),vec2(r.width(),self.schema.section_height))

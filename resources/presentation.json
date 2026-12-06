@@ -116,6 +116,7 @@
         ]
       }
     },
+    "updates": {"id":"updates","element":{"kind":"native","slot":"updates"}},
     "settings": {
       "id": "settings",
       "element": {
